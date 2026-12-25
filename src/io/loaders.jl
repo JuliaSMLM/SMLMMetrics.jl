@@ -4,52 +4,97 @@ using LightXML: parse_file, root, get_elements_by_tagname, attribute, free
 # Import types from tracking module
 using ..Tracking: Trajectory, Tracks
 
-function checked_pixel_size(value)
+function positive_scale(value, label)
     if !(value isa Real) || value isa Bool || !isfinite(Float64(value)) || Float64(value) <= 0
-        throw(ArgumentError("Supply a positive finite pixel_size in μm per pixel"))
+        throw(ArgumentError("Supply a positive finite $label"))
     end
     return Float64(value)
 end
 
+checked_pixel_size(value) = positive_scale(value, "pixel_size in μm per pixel")
+
+# MAT 0.10 decodes a MATLAB struct array as one dictionary, with one
+# equally shaped cell array per field. A scalar struct has numeric fields.
+function mat_records(data, field)
+    data isa AbstractDict || return data
+    haskey(data, field) || throw(ArgumentError("Expected a MATLAB structure with $field"))
+    cells = data[field]
+    cells isa AbstractArray{Any} || return (data,)
+    all(v -> v isa AbstractArray{Any} && size(v) == size(cells), values(data)) ||
+        throw(ArgumentError("Inconsistent MATLAB structure array fields for $field"))
+    return [Dict(k => v[i] for (k, v) in data) for i in eachindex(cells)]
+end
+
+function optional_scalar(record, field, fallback)
+    v = get(record, field, nothing)
+    (isnothing(v) || isempty(v)) && return fallback
+    length(v) == 1 || throw(ArgumentError("Expected a single $field value"))
+    return only(v)
+end
+
 """
-    load_tracks(::SmiteFormat, filepath::String; varname="SMD", dt=0.01, pixel_size=nothing)
+    load_tracks(::SmiteFormat, filepath; varname="SMD", dt=nothing, pixel_size=nothing)
 
-Load SMITE tracking data. X and Y are in pixels. Multiply by the file's
-`PixelSize` (μm per pixel), or supply `pixel_size` to override it or fill
-in a missing calibration. Z is already in μm.
+Load a SMITE localization structure or an array of tracks with `varname="TR"`.
+The input must describe one dataset, with one ConnectID per position or
+one shared ID per track. Split files containing multiple DatasetNum values
+before loading, since the frame counter restarts in each dataset.
 
-# Arguments
-- `format::SmiteFormat`: Format specifier
-- `filepath::String`: Path to the .mat file
-- `varname::String`: Variable name in .mat file (default: "SMD")
-- `dt::Float64`: Time between frames in seconds (default: 0.01)
-
-# Returns
-- `Tracks`: Tracking dataset with trajectories
-
-# Example
-```julia
-tracks = load_tracks(SmiteFormat(), "data/smite_results.mat")
-tracks_3d = load_tracks(SmiteFormat(), "data/smite_3d.mat", dt=0.005)
-```
+X and Y are pixels. Supply `pixel_size` in μm per pixel or use the stored
+PixelSize. Z is already in μm. Set `dt` in seconds to override the reciprocal
+of FrameRate. Without either, the time step defaults to 0.01 s.
 """
-function load_tracks(::SmiteFormat, filepath::String; varname::String = "SMD", dt::Float64 = 0.01, pixel_size = nothing)
-    # Load MATLAB file
-    mat_data = matread(filepath)
-
-    if !haskey(mat_data, varname)
-        error("Variable '$varname' not found in $filepath")
+function load_tracks(::SmiteFormat, filepath::String; varname::String = "SMD", dt = nothing, pixel_size = nothing)
+    data = matread(filepath)
+    haskey(data, varname) || throw(ArgumentError("Missing SMITE variable $varname"))
+    records = mat_records(data[varname], "X")
+    trajectories = Trajectory[]
+    datasets = Set{Int}()
+    n_frames = 1
+    calibration = nothing
+    n_removed = 0
+    for s in records
+        for key in ("X", "Y", "FrameNum", "ConnectID")
+            haskey(s, key) || throw(ArgumentError("SMITE $varname requires $key"))
+        end
+        if haskey(s, "DatasetNum") && !isempty(s["DatasetNum"])
+            ds = s["DatasetNum"]
+            length(ds) in (1, length(s["X"])) || throw(ArgumentError("Invalid SMITE DatasetNum length"))
+            union!(datasets, Int.(ds))
+            length(datasets) <= 1 || throw(
+                ArgumentError(
+                    "Multiple SMITE DatasetNum values restart frame numbering. Split the datasets before scoring."
+                )
+            )
+        end
+        scale = checked_pixel_size(isnothing(pixel_size) ? optional_scalar(s, "PixelSize", nothing) : pixel_size)
+        isnothing(calibration) || calibration == scale || throw(ArgumentError("Inconsistent SMITE PixelSize values"))
+        calibration = scale
+        step = isnothing(dt) ? inv(positive_scale(optional_scalar(s, "FrameRate", 100.0), "SMITE FrameRate")) :
+            positive_scale(dt, "dt in seconds")
+        n_frames = max(n_frames, Int(optional_scalar(s, "NFrames", 1)))
+        n_removed += append_smite!(trajectories, s, scale, step)
     end
+    frame_range = isempty(trajectories) ? (1, n_frames) :
+        (minimum(first(t.frames) for t in trajectories), max(n_frames, maximum(last(t.frames) for t in trajectories)))
+    metadata = Dict{String, Any}(
+        "source" => "SMITE", "original_file" => filepath,
+        "pixel_size" => calibration, "n_tracks" => length(trajectories),
+        "is_3d" => any(t -> !isnothing(t.z), trajectories)
+    )
+    n_removed > 0 && (metadata["n_complex_removed"] = n_removed)
+    return Tracks(trajectories, frame_range, metadata)
+end
 
-    s = mat_data[varname]
-
-    pixel_size = checked_pixel_size(isnothing(pixel_size) ? get(s, "PixelSize", nothing) : pixel_size)
+function append_smite!(trajectories, s, pixel_size, dt)
     is_3d = haskey(s, "Z") && !isempty(s["Z"])
-    required = is_3d ? ("Y", "FrameNum", "ConnectID", "Z") : ("Y", "FrameNum", "ConnectID")
-    for field in required
-        length(s[field]) == length(s["X"]) ||
-            throw(ArgumentError("SMITE $field must have one entry for each X position"))
+    n = length(s["X"])
+    for field in ("Y", "FrameNum", "Z")
+        field == "Z" && !is_3d && continue
+        length(s[field]) == n || throw(ArgumentError("SMITE $field must have one entry for each X position"))
     end
+    ids = s["ConnectID"]
+    length(ids) in (1, n) || throw(ArgumentError("Invalid SMITE ConnectID length"))
 
     # Check for complex fields and get valid indices
     fields_to_check = haskey(s, "Z") ?
@@ -67,18 +112,10 @@ function load_tracks(::SmiteFormat, filepath::String; varname::String = "SMD", d
         1:length(s["X"])
     end
 
-    # Extract metadata
-    # Handle NFrames - compute from data if not present
-    n_frames = if haskey(s, "NFrames")
-        Int(s["NFrames"])
-    else
-        isempty(s["FrameNum"]) ? 1 : Int(maximum(s["FrameNum"]))
-    end
-
     # Group localizations by track ID (ConnectID)
     track_dict = Dict{Int, Vector{Int}}()  # track_id => indices
     for idx in valid_indices
-        track_id = Int(s["ConnectID"][idx])
+        track_id = Int(length(ids) == 1 ? only(ids) : ids[idx])
         if !haskey(track_dict, track_id)
             track_dict[track_id] = Int[]
         end
@@ -86,7 +123,6 @@ function load_tracks(::SmiteFormat, filepath::String; varname::String = "SMD", d
     end
 
     # Create Trajectory objects
-    trajectories = Trajectory[]
     for (track_id, indices) in track_dict
         # Sort by frame number
         sort!(indices, by = i -> Int(s["FrameNum"][i]))
@@ -109,28 +145,7 @@ function load_tracks(::SmiteFormat, filepath::String; varname::String = "SMD", d
         push!(trajectories, traj)
     end
 
-    # Determine frame range
-    frame_min = isempty(trajectories) ? 1 : minimum(minimum(t.frames) for t in trajectories)
-    frame_max = isempty(trajectories) ? n_frames : max(n_frames, maximum(maximum(t.frames) for t in trajectories))
-
-    # Create metadata
-    metadata = Dict{String, Any}(
-        "source" => "SMITE",
-        "original_file" => filepath,
-        "pixel_size" => pixel_size,
-        "is_3d" => is_3d
-    )
-
-    if has_complex
-        metadata["complex_fields_removed"] = true
-        metadata["removed_emitter_count"] = length(s["X"]) - length(valid_indices)
-    end
-
-    return Tracks(
-        trajectories = trajectories,
-        frame_range = (frame_min, frame_max),
-        metadata = metadata
-    )
+    return n - length(valid_indices)
 end
 
 """
@@ -251,7 +266,7 @@ function load_tracks(
         end
         n_compound = length(cells)
     else
-        compounds = tracks isa AbstractDict ? (tracks,) : tracks
+        compounds = mat_records(tracks, "tracksCoordAmpCG")
         for compound in compounds
             utrack_compound!(segments, compound)
         end

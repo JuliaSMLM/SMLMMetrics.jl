@@ -37,3 +37,22 @@ using MAT: matwrite
         @test !is_3d(load_tracks(SmiteFormat(), file; pixel_size = 0.1))
     end
 end
+
+@testset "SMITE datasets have separate frame counters" begin
+    mktempdir() do dir
+        file = joinpath(dir, "positions.mat")
+        data = Dict{String, Any}(
+            "FrameNum" => [1, 2, 1, 2], "ConnectID" => [1, 1, 2, 2],
+            "X" => [1.0, 2, 3, 4], "Y" => zeros(4), "PixelSize" => 0.1,
+            "DatasetNum" => [1, 1, 2, 2], "NFrames" => Float64[], "FrameRate" => 20.0
+        )
+        matwrite(file, Dict("SMD" => data))
+        @test_throws ArgumentError load_tracks(SmiteFormat(), file)
+        data["DatasetNum"] = ones(4)
+        matwrite(file, Dict("SMD" => data))
+        tracks = load_tracks(SmiteFormat(), file)
+        @test tracks.frame_range == (1, 2)
+        @test all(t -> t.dt == 0.05, tracks.trajectories)
+        @test first(load_tracks(SmiteFormat(), file; dt = 0.1).trajectories).dt == 0.1
+    end
+end
