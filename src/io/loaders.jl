@@ -1,20 +1,22 @@
-"""
-Unified load_tracks function with multiple dispatch based on format type.
-
-This file implements loaders for different tracking software packages that
-all output Trajectory/Tracks types.
-"""
-
 using MAT: matread
 using LightXML: parse_file, root, get_elements_by_tagname, attribute, free
 
 # Import types from tracking module
 using ..Tracking: Trajectory, Tracks
 
-"""
-    load_tracks(::SmiteFormat, filepath::String; varname="SMD", dt=0.01)
+function checked_pixel_size(value)
+    if !(value isa Real) || value isa Bool || !isfinite(Float64(value)) || Float64(value) <= 0
+        throw(ArgumentError("Supply a positive finite pixel_size in μm per pixel"))
+    end
+    return Float64(value)
+end
 
-Load SMITE tracking data and convert to Tracks format.
+"""
+    load_tracks(::SmiteFormat, filepath::String; varname="SMD", dt=0.01, pixel_size=nothing)
+
+Load SMITE tracking data. X and Y are in pixels. Multiply by the file's
+`PixelSize` (μm per pixel), or supply `pixel_size` to override it or fill
+in a missing calibration. Z is already in μm.
 
 # Arguments
 - `format::SmiteFormat`: Format specifier
@@ -31,7 +33,7 @@ tracks = load_tracks(SmiteFormat(), "data/smite_results.mat")
 tracks_3d = load_tracks(SmiteFormat(), "data/smite_3d.mat", dt=0.005)
 ```
 """
-function load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt::Float64=0.01)
+function load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt::Float64=0.01, pixel_size=nothing)
     # Load MATLAB file
     mat_data = matread(filepath)
 
@@ -40,6 +42,14 @@ function load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt:
     end
 
     s = mat_data[varname]
+
+    pixel_size = checked_pixel_size(isnothing(pixel_size) ? get(s, "PixelSize", nothing) : pixel_size)
+    is_3d = haskey(s, "Z") && !isempty(s["Z"])
+    required = is_3d ? ("Y", "FrameNum", "ConnectID", "Z") : ("Y", "FrameNum", "ConnectID")
+    for field in required
+        length(s[field]) == length(s["X"]) ||
+            throw(ArgumentError("SMITE $field must have one entry for each X position"))
+    end
 
     # Check for complex fields and get valid indices
     fields_to_check = haskey(s, "Z") ?
@@ -58,14 +68,12 @@ function load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt:
     end
 
     # Extract metadata
-    pixel_size = get(s, "PixelSize", 0.1)
     # Handle NFrames - compute from data if not present
     n_frames = if haskey(s, "NFrames")
         Int(s["NFrames"])
     else
-        Int(maximum(s["FrameNum"]))
+        isempty(s["FrameNum"]) ? 1 : Int(maximum(s["FrameNum"]))
     end
-    is_3d = haskey(s, "Z")
 
     # Group localizations by track ID (ConnectID)
     track_dict = Dict{Int, Vector{Int}}()  # track_id => indices
@@ -84,11 +92,10 @@ function load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt:
         sort!(indices, by=i -> Int(s["FrameNum"][i]))
 
         # Extract coordinates and convert to micrometers
-        # SMITE stores coordinates in units that require pixel_size/100 conversion
         frames = [Int(s["FrameNum"][i]) for i in indices]
-        x_coords = [Float64(real(s["X"][i])) * pixel_size / 100.0 for i in indices]
-        y_coords = [Float64(real(s["Y"][i])) * pixel_size / 100.0 for i in indices]
-        z_coords = is_3d ? [Float64(real(s["Z"][i])) * pixel_size / 100.0 for i in indices] : nothing
+        x_coords = [Float64(real(s["X"][i])) * pixel_size for i in indices]
+        y_coords = [Float64(real(s["Y"][i])) * pixel_size for i in indices]
+        z_coords = is_3d ? [Float64(real(s["Z"][i])) for i in indices] : nothing
 
         # Create trajectory
         traj = Trajectory(
@@ -138,7 +145,7 @@ function check_complex_fields(s::Dict, field_names::Vector{String})
             data = s[field]
             if eltype(data) <: Complex
                 # Find indices with non-zero imaginary parts
-                complex_idx = findall(x -> abs(imag(x)) > 1e-10, data)
+                complex_idx = findall(i -> abs(imag(data[i])) > 1e-10, 1:length(data))
                 if !isempty(complex_idx)
                     complex_indices[field] = complex_idx
                     has_complex = true
