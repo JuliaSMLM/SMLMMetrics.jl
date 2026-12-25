@@ -198,6 +198,8 @@ end
 # off later. Their leading zeros are gaps, already included in the offset.
 function utrack_compound!(segments, compound)
     coords = compound["tracksCoordAmpCG"]
+    # Some MAT writers squeeze a single row to a vector.
+    coords isa AbstractVector && (coords = reshape(coords, 1, :))
     features = compound["tracksFeatIndxCG"]
     rows = size(coords, 1)
     nframes = size(coords, 2) ÷ 8

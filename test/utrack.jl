@@ -32,6 +32,13 @@ using MAT: matwrite
         @test num_trajectories(tracks) == 3
         @test first(tracks.trajectories).z == [0.25]
 
+        flat = Dict("tracksCoordAmpCG" => vec(coords[1, :]), "tracksFeatIndxCG" => [1, 0, 2])
+        matwrite(file, Dict("tracksFinal" => flat))
+        t = only(load_tracks(UTrackFormat(), file; pixel_size = 0.5).trajectories)
+        @test t.frames == [1, 3]
+        @test t.x == [0.5, 1.5]
+        @test t.z === nothing
+
         cells = Any[[1.0 2 0; NaN NaN NaN; 3 4 0], [3.0 4 1; 5 6 2]]
         matwrite(file, Dict("tracksFinal" => Dict("tracksCoordAmpCG" => cells)))
         a, b = load_tracks(UTrackFormat(), file; pixel_size = 0.5).trajectories
