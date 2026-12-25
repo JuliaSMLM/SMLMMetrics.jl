@@ -1,7 +1,7 @@
 name = "SMLMMetrics"
 uuid = "0dae9b29-4590-421e-953b-e41aa0457150"
 authors = ["klidke@unm.edu"]
-version = "0.2.0"
+version = "0.3.0-DEV"
 
 [deps]
 Hungarian = "e91730f6-4275-51fb-a7a0-7064cfbd3b39"
@@ -14,10 +14,23 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 Hungarian = "0.7"
 LightXML = "0.9"
 MAT = "0.10"
-julia = "1.6"
+LinearAlgebra = "1"
+Statistics = "1"
+Aqua = "0.8"
+Documenter = "1"
+ExplicitImports = "1"
+Pkg = "1"
+TOML = "1"
+Test = "1"
+julia = "1.10"
 
 [extras]
+Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
+Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
+TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Test"]
+test = ["Aqua", "Documenter", "ExplicitImports", "Pkg", "TOML", "Test"]

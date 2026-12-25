@@ -23,7 +23,7 @@ To install SMLMMetrics, use the Julia package manager:
 
 ```julia
 using Pkg
-Pkg.add("SMLMMetrics")
+Pkg.add(url="https://github.com/JuliaSMLM/SMLMMetrics.jl")
 ```
 
 ## Documentation
@@ -31,17 +31,34 @@ Pkg.add("SMLMMetrics")
 - [**STABLE**](https://JuliaSMLM.github.io/SMLMMetrics.jl/stable/) - Documentation for the most recently tagged version of SMLMMetrics.
 - [**DEVELOPMENT**](https://JuliaSMLM.github.io/SMLMMetrics.jl/dev/) - Documentation for the in-development version of SMLMMetrics.
 
+## Upgrading from 0.2
+
+Pass `gate` in micrometers to every call to `evaluate_tracking`.
+The former `DEFAULT_GATE` applied 5 μm. The paper used five pixels for its
+imaging conditions. For 0.1 μm pixels, `gate = 5 * 0.1` gives a 0.5 μm threshold.
+Pass `gate = 5.0` only if you intend a 5 μm threshold.
+
+Recompute scores from the original inputs. The distance to an empty track
+now counts each occupied frame once. Unrelated estimates can stay unpaired
+even when the track counts agree. The five localization statistics return
+`NaN` without matching positions. Empty references raise errors.
+Mixed dimensions require an explicit 2D projection with `dims=2`.
+
+Supply `pixel_size` for XML and u-track. For SMITE and u-track, set
+`pixel_origin` to the first pixel center in the input (0 or 1). For XML
+with depth, set `plane_spacing` in μm or request a 2D projection.
+See the [calibration guide](docs/src/tutorial.md) for worked examples.
+
 ## Quick Start
 
 ```julia
 using SMLMMetrics
 
-# Load ground truth and estimated tracking results
-gt_tracks = load_tracks(ChallengeFormat(), "ground_truth.xml", pixel_size=0.107)
-est_tracks = load_tracks(SmiteFormat(), "tracking_results.mat")
-
-# Evaluate tracking performance
-metrics = evaluate_tracking(gt_tracks, est_tracks)
+# Example for a 2D comparison with 67 nm pixels and one-based SMITE X and Y
+pixel_size = 0.067
+gt_tracks = load_tracks(ChallengeFormat(), "ground_truth.xml"; pixel_size, dims=2)
+est_tracks = load_tracks(SmiteFormat(), "tracking_results.mat"; pixel_origin=1)
+metrics = evaluate_tracking(gt_tracks, est_tracks; gate=5 * pixel_size, dims=2)
 
 # Access the 14 performance measures
 println("Quality Metrics:")
@@ -54,6 +71,7 @@ println("  JSC_θ (tracks): ", round(metrics.JSC_θ, digits=3))
 
 println("\nAccuracy Metrics:")
 println("  RMSE: ", round(metrics.RMSE, digits=3), " μm")
+println("  SD: ", round(metrics.SD, digits=3), " μm")
 println("  RMSE_θ: ", round(metrics.RMSE_θ, digits=3), " μm")
 println("  Min error: ", round(metrics.min_error, digits=3), " μm")
 println("  Max error: ", round(metrics.max_error, digits=3), " μm")
@@ -88,15 +106,15 @@ traj_3d = Trajectory(
     dt=0.01
 )
 
-# Combine trajectories into a Tracks container
+# Keep 2D and 3D comparisons separate
 tracks = Tracks(
-    trajectories=[traj, traj_3d],
+    trajectories=[traj],
     frame_range=(1, 5),
-    metadata=Dict("experiment" => "test")
+    metadata=Dict{String,Any}("experiment" => "test")
 )
 
-# Evaluate against another dataset
-metrics = evaluate_tracking(ground_truth_tracks, tracks)
+# Self-comparison should give perfect scores
+metrics = evaluate_tracking(tracks, tracks; gate = 0.5)
 ```
 
 ## Core Components
@@ -107,7 +125,7 @@ metrics = evaluate_tracking(ground_truth_tracks, tracks)
 - **`TrackingMetrics`**: Results containing all 14 Chenouard performance measures
 
 ### Main Functions
-- **`evaluate_tracking(gt, est; gate=5.0)`**: Compute all performance metrics by comparing ground truth and estimated tracks
+- **`evaluate_tracking(gt, est; gate)`**: Compute all performance metrics by comparing ground truth and estimated tracks
 - **`load_tracks(format, filepath; kwargs...)`**: Load tracking data from various formats using multiple dispatch
 
 ### Format Types (for `load_tracks`)
@@ -118,7 +136,7 @@ metrics = evaluate_tracking(ground_truth_tracks, tracks)
 
 ## Requirements
 
-- Julia ≥ 1.6
+- Julia ≥ 1.10
 - Hungarian.jl (optimal track pairing)
 - MAT.jl (MATLAB file support)
 - LightXML.jl (XML parsing for Challenge format)
@@ -137,7 +155,8 @@ SMLMMetrics implements all performance measures from the standardized tracking e
 
 ### Accuracy Metrics
 - **RMSE**: Root mean square error over all matched positions
-- **RMSE_θ**: Track-averaged RMSE (average of per-track RMSEs)
+- **SD** gives the population standard deviation of matched distances
+- **RMSE_θ** is an extra measure that gives each matched track equal weight
 - **min_error**: Minimum localization error across all matched positions
 - **max_error**: Maximum localization error across all matched positions
 
