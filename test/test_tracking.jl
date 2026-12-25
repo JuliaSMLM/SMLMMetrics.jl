@@ -28,9 +28,11 @@ using Test, SMLMMetrics
         @test metrics.FN_θ == 1
         @test metrics.FP_θ == 0
         @test metrics.JSC_θ ≈ 0.0
-        @test metrics.RMSE ≈ 0.0
-        @test metrics.min_error ≈ 0.0
-        @test metrics.max_error ≈ 0.0
+        @test isnan(metrics.RMSE)
+        @test isnan(metrics.RMSE_θ)
+        @test isnan(metrics.SD)
+        @test isnan(metrics.min_error)
+        @test isnan(metrics.max_error)
     end
 
     @testset "Perfect Match" begin

@@ -13,7 +13,7 @@ A temporal series of spatial positions representing a single particle's path.
 
 # Notes
 - All vectors (frames, x, y, z) must have the same length
-- Frames must be sorted in ascending order
+- Frames must be positive and strictly increasing
 - Missing frames represent gaps in the trajectory (e.g., [1, 2, 4, 5] has a gap at frame 3)
 - For 2D trajectories, z should be `nothing`
 - For 3D trajectories, z must be a Vector{Float64} of the same length as x and y
@@ -50,8 +50,10 @@ struct Trajectory
     z::Union{Vector{Float64}, Nothing}
     dt::Float64
 
-    function Trajectory(id::Int, frames::Vector{Int}, x::Vector{Float64},
-                       y::Vector{Float64}, z::Union{Vector{Float64}, Nothing}, dt::Float64)
+    function Trajectory(
+            id::Int, frames::Vector{Int}, x::Vector{Float64},
+            y::Vector{Float64}, z::Union{Vector{Float64}, Nothing}, dt::Float64
+        )
         # Validate non-empty
         if isempty(frames)
             error("Trajectory must have at least one position")
@@ -69,16 +71,19 @@ struct Trajectory
         end
 
         # Validate frames are sorted
-        if !issorted(frames)
-            error("frames must be sorted in ascending order")
+        if first(frames) < 1 || any(i -> frames[i] <= frames[i - 1], 2:n)
+            throw(ArgumentError("frames must be positive and strictly increasing"))
+        end
+        if !all(isfinite, x) || !all(isfinite, y) || (z !== nothing && !all(isfinite, z))
+            throw(ArgumentError("trajectory coordinates must be finite"))
         end
 
         # Validate positive dt
-        if dt <= 0
-            error("dt must be positive")
+        if !isfinite(dt) || dt <= 0
+            throw(ArgumentError("dt must be positive and finite"))
         end
 
-        new(id, frames, x, y, z, dt)
+        return new(id, frames, x, y, z, dt)
     end
 end
 
@@ -87,8 +92,10 @@ end
 
 Convenience constructor for Trajectory using keyword arguments.
 """
-function Trajectory(; id::Int, frames::Vector{Int}, x::Vector{Float64},
-                    y::Vector{Float64}, z::Union{Vector{Float64}, Nothing}=nothing, dt::Float64)
+function Trajectory(;
+        id::Int, frames::Vector{Int}, x::Vector{Float64},
+        y::Vector{Float64}, z::Union{Vector{Float64}, Nothing} = nothing, dt::Float64
+    )
     return Trajectory(id, frames, x, y, z, dt)
 end
 
@@ -124,17 +131,20 @@ tracks = Tracks(
 """
 struct Tracks
     trajectories::Vector{Trajectory}
-    frame_range::Tuple{Int,Int}
-    metadata::Dict{String,Any}
+    frame_range::Tuple{Int, Int}
+    metadata::Dict{String, Any}
 
-    function Tracks(trajectories::Vector{Trajectory}, frame_range::Tuple{Int,Int},
-                   metadata::Dict{String,Any})
+    function Tracks(
+            trajectories::Vector{Trajectory}, frame_range::Tuple{Int, Int},
+            metadata::Dict{String, Any}
+        )
         # Validate frame_range
-        if frame_range[1] > frame_range[2]
-            error("frame_range must be (min, max) with min <= max")
+        lo, hi = frame_range
+        if !(1 <= lo <= hi) || any(t -> first(t.frames) < lo || last(t.frames) > hi, trajectories)
+            throw(ArgumentError("frame_range must be positive, ordered and contain all positions"))
         end
 
-        new(trajectories, frame_range, metadata)
+        return new(trajectories, frame_range, metadata)
     end
 end
 
@@ -143,8 +153,10 @@ end
 
 Convenience constructor for Tracks using keyword arguments.
 """
-function Tracks(; trajectories::Vector{Trajectory}, frame_range::Tuple{Int,Int},
-               metadata::Dict{String,Any}=Dict{String,Any}())
+function Tracks(;
+        trajectories::Vector{Trajectory}, frame_range::Tuple{Int, Int},
+        metadata::Dict{String, Any} = Dict{String, Any}()
+    )
     return Tracks(trajectories, frame_range, metadata)
 end
 
@@ -238,16 +250,6 @@ function num_gaps(traj::Trajectory)
     return temporal_length(traj) - num_positions(traj)
 end
 
-"""
-    is_dummy_trajectory(traj::Union{Trajectory, Nothing})
-
-Check if a trajectory is a dummy trajectory (represented as nothing).
-Used internally for track pairing algorithms.
-"""
-function is_dummy_trajectory(traj::Union{Trajectory, Nothing})
-    return traj === nothing
-end
-
 # ============================================================================
 # Utility functions for Tracks
 # ============================================================================
@@ -286,5 +288,5 @@ end
 Return the total number of positions across all trajectories.
 """
 function total_positions(tracks::Tracks)
-    return sum(num_positions, tracks.trajectories)
+    return sum(num_positions, tracks.trajectories; init = 0)
 end
