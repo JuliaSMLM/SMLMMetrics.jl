@@ -41,20 +41,24 @@ Pass `gate = 5.0` only if you intend a 5 μm threshold.
 Recompute scores from the original inputs. The distance to an empty track
 now counts each occupied frame once. Unrelated estimates can stay unpaired
 even when the track counts agree. The five localization statistics return
-`NaN` without matching positions. Empty references and mixed dimensions
-raise errors. See the [migration notes](docs/src/index.md) for loader changes.
+`NaN` without matching positions. Empty references raise errors.
+Mixed dimensions require an explicit 2D projection with `dims=2`.
+
+Supply `pixel_size` for XML and u-track. For SMITE and u-track, set
+`pixel_origin` to the first pixel center in the input (0 or 1). For XML
+with depth, set `plane_spacing` in μm or request a 2D projection.
+See the [calibration guide](docs/src/tutorial.md) for worked examples.
 
 ## Quick Start
 
 ```julia
 using SMLMMetrics
 
-# Load ground truth and estimated tracking results
-gt_tracks = load_tracks(ChallengeFormat(), "ground_truth.xml", pixel_size=0.107)
-est_tracks = load_tracks(SmiteFormat(), "tracking_results.mat")
-
-# Evaluate tracking performance
-metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 5 * 0.107)
+# Example for a 2D comparison with 67 nm pixels and one-based SMITE X and Y
+pixel_size = 0.067
+gt_tracks = load_tracks(ChallengeFormat(), "ground_truth.xml"; pixel_size, dims=2)
+est_tracks = load_tracks(SmiteFormat(), "tracking_results.mat"; pixel_origin=1)
+metrics = evaluate_tracking(gt_tracks, est_tracks; gate=5 * pixel_size, dims=2)
 
 # Access the 14 performance measures
 println("Quality Metrics:")

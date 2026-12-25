@@ -57,7 +57,7 @@ julia --project=. -e "using Pkg; Pkg.update()"
   - `dt::Float64` - Time between frames in seconds
 - `Tracks` - Collection of trajectories with:
   - `trajectories::Vector{Trajectory}`
-  - `frame_range::Tuple{Int,Int}` - Temporal extent (needed for metrics)
+  - `frame_range::Tuple{Int,Int}` - Temporal extent of the input collection
   - `metadata::Dict{String,Any}` - Additional information
 - `TrackingMetrics` - Results containing all 14 Chenouard measures:
   - Primary: α, β, JSC, JSC_θ, RMSE, SD, min_error, max_error, plus the additional RMSE_θ
@@ -114,13 +114,13 @@ Follow standard Julia package conventions. The codebase uses:
 
 ### Coordinate Units
 - **All positions in micrometers (μm)**
-- SMITE scales X and Y by PixelSize and keeps Z in μm. u-track scales all axes by pixel size. BNP-Track expects μm.
-- Challenge XML requires `pixel_size` parameter for conversion
+- SMITE and u-track require the input pixel_origin (0 or 1). SMITE keeps Z in μm. 3D u-track requires plane_spacing and z_origin. BNP-Track expects aligned coordinates in μm.
+- Challenge XML and u-track require `pixel_size`. XML with depth needs `plane_spacing` for 3D or `dims=2` for a projection.
 
 ### Type Design
 - Single `Trajectory` type with optional `z` field (not separate 2D/3D types)
 - `dt` stored per-trajectory (not per-dataset) for flexibility
-- `frame_range` in Tracks for determining sequence length (T parameter in paper)
+- The optional scoring keyword `frame_range` restricts all measures. The collection field describes the input and does not set this window.
 
 ### Multiple Dispatch
 - `load_tracks()` uses format type tags for dispatch (SmiteFormat(), UTrackFormat(), BNPTrackFormat())
@@ -131,21 +131,21 @@ Follow standard Julia package conventions. The codebase uses:
 ### Loading Data
 ```julia
 # Load SMITE results
-tracks = load_tracks(SmiteFormat(), "results.mat")
+est_tracks = load_tracks(SmiteFormat(), "results.mat"; pixel_origin=1)
 
 # Load u-track results
-tracks = load_tracks(UTrackFormat(), "tracksFinal.mat")
+tracks = load_tracks(UTrackFormat(), "tracksFinal.mat"; pixel_origin=1, pixel_size=0.067)
 
 # Load BNP-Track results
 tracks = load_tracks(BNPTrackFormat(), "chain.mat")
 
 # Load Particle Tracking Challenge ground truth
-gt_tracks = load_tracks(ChallengeFormat(), "ground_truth.xml", pixel_size=0.107)
+gt_tracks = load_tracks(ChallengeFormat(), "ground_truth.xml"; pixel_size=0.067, dims=2)
 ```
 
 ### Evaluating Tracking
 ```julia
-metrics = evaluate_tracking(gt_tracks, est_tracks; gate=5 * 0.107)
+metrics = evaluate_tracking(gt_tracks, est_tracks; gate=5 * 0.067, dims=2)
 
 # Access metrics
 println("Overall quality: ", metrics.α)

@@ -9,6 +9,13 @@ using JSON
 using Printf
 using MAT
 
+# Supply the input pixel origins explicitly (0 or 1). The optional
+# third argument is the first frame for u-track files without events.
+length(ARGS) in (2, 3) || error("Usage: julia --project=dev $PROGRAM_FILE SMITE_ORIGIN UTRACK_ORIGIN [FIRST_FRAME]")
+smite_origin, utrack_origin = parse.(Int, ARGS[1:2])
+first_frame = length(ARGS) == 3 ? parse(Int, ARGS[3]) : nothing
+
+
 # Custom loader for the trajectory format used in these files
 function load_custom_trajectories(filepath::String; dt::Float64 = 0.01)
     mat_data = matread(filepath)
@@ -133,9 +140,9 @@ for (method, filepath) in tracking_files
     # Load tracking results using appropriate loader for each method
     println("Loading tracking results from: $filepath")
     if method == "smite"
-        est_tracks = load_tracks(SmiteFormat(), filepath, varname = "SMD_TR")
+        est_tracks = load_tracks(SmiteFormat(), filepath, varname = "SMD_TR", pixel_origin = smite_origin)
     elseif method == "utrack"
-        est_tracks = load_tracks(UTrackFormat(), filepath, pixel_size = pixel_size)
+        est_tracks = load_tracks(UTrackFormat(), filepath, pixel_size = pixel_size, pixel_origin = utrack_origin, first_frame = first_frame)
     elseif method == "bnptrack"
         est_tracks = load_tracks(BNPTrackFormat(), filepath)
     else
@@ -148,7 +155,8 @@ for (method, filepath) in tracking_files
 
     # Evaluate tracking performance
     println("Computing tracking metrics...")
-    metrics = evaluate_tracking(gt_tracks, est_tracks, gate = gate)
+    # The custom reference above contains only x and y.
+    metrics = evaluate_tracking(gt_tracks, est_tracks; gate, dims = 2)
 
     # Store results
     results[method] = metrics

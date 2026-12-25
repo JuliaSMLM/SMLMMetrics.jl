@@ -25,3 +25,11 @@ constructors and supported input formats.
   respects segment rows and their common start frame. It rejects
   `flatten_compound=false` because a trajectory cannot represent a branch.
 - Julia 1.10 or later is required.
+- Supply `pixel_size` for XML and u-track. The old default of 0.1 μm
+  per pixel could silently put the reference and estimate on different scales.
+- Supply `pixel_origin` for SMITE and u-track, and choose a 2D projection
+  or a calibrated depth for XML that contains z. See the [tutorial](tutorial.md).
+- Split SMITE datasets before loading. A file with several values of
+  `DatasetNum` restarts frame numbers and cannot be scored as one movie.
+- For u-track records without event timing, supply the one-based
+  `first_frame`. For 3D, specify `plane_spacing` and `z_origin`.
