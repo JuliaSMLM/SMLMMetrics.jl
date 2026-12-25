@@ -1,10 +1,4 @@
 """
-Format type tags for multiple dispatch in load_tracks function.
-
-Each format type represents a different particle tracking software package.
-"""
-
-"""
     SmiteFormat
 
 Format tag for SMITE (Single Molecule Imaging Toolbox Extraordinaire) tracking data.

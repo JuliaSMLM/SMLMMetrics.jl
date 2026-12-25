@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 SMLMMetrics.jl is a Julia package for evaluating particle tracking performance in single molecule localization microscopy (SMLM) data. It implements the comprehensive performance metrics defined in Chenouard et al., "Objective comparison of particle tracking methods", Nature Methods 11, 281-289 (2014).
 
-**Version 0.2.0** is a complete rewrite focused on particle tracking evaluation (not single-frame localization metrics).
+**Version 0.3.0-DEV** requires Julia 1.10 and an explicit gate in μm.
 
 ## Common Development Commands
 
@@ -60,7 +60,7 @@ julia --project=. -e "using Pkg; Pkg.update()"
   - `frame_range::Tuple{Int,Int}` - Temporal extent (needed for metrics)
   - `metadata::Dict{String,Any}` - Additional information
 - `TrackingMetrics` - Results containing all 14 Chenouard measures:
-  - Primary: α, β, JSC, JSC_θ, RMSE, RMSE_θ, min_error, max_error
+  - Primary: α, β, JSC, JSC_θ, RMSE, SD, min_error, max_error, plus the additional RMSE_θ
   - Counts: TP, FN, FP, TP_θ, FN_θ, FP_θ
 
 ### Key Functions
@@ -91,7 +91,7 @@ This directory contains development-specific dependencies (CairoMakie for plotti
 - `check_utrack_detections.jl` - Validate u-track loader output
 
 ### CI/CD Pipeline
-- GitHub Actions runs tests on Julia 1.6, 1.8, and nightly
+- GitHub Actions runs tests on Julia 1.10, current, and nightly
 - Documentation auto-deployed to GitHub Pages
 - CompatHelper manages dependency updates
 - TagBot handles automatic version tagging
@@ -114,7 +114,7 @@ Follow standard Julia package conventions. The codebase uses:
 
 ### Coordinate Units
 - **All positions in micrometers (μm)**
-- SMITE, u-track, BNP-Track already output in μm (no conversion)
+- SMITE scales X and Y by PixelSize and keeps Z in μm. u-track scales all axes by pixel size. BNP-Track expects μm.
 - Challenge XML requires `pixel_size` parameter for conversion
 
 ### Type Design

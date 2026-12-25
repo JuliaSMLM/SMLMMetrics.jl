@@ -23,7 +23,7 @@ To install SMLMMetrics, use the Julia package manager:
 
 ```julia
 using Pkg
-Pkg.add("SMLMMetrics")
+Pkg.add(url="https://github.com/JuliaSMLM/SMLMMetrics.jl")
 ```
 
 ## Documentation
@@ -37,6 +37,12 @@ Pass `gate` in micrometers to every call to `evaluate_tracking`.
 The former `DEFAULT_GATE` applied 5 μm. The paper used five pixels for its
 imaging conditions. For 0.1 μm pixels, `gate = 5 * 0.1` gives a 0.5 μm threshold.
 Pass `gate = 5.0` only if you intend a 5 μm threshold.
+
+Recompute scores from the original inputs. The distance to an empty track
+now counts each occupied frame once. Unrelated estimates can stay unpaired
+even when the track counts agree. The five localization statistics return
+`NaN` without matching positions. Empty references and mixed dimensions
+raise errors. See the [migration notes](docs/src/index.md) for loader changes.
 
 ## Quick Start
 
@@ -61,6 +67,7 @@ println("  JSC_θ (tracks): ", round(metrics.JSC_θ, digits=3))
 
 println("\nAccuracy Metrics:")
 println("  RMSE: ", round(metrics.RMSE, digits=3), " μm")
+println("  SD: ", round(metrics.SD, digits=3), " μm")
 println("  RMSE_θ: ", round(metrics.RMSE_θ, digits=3), " μm")
 println("  Min error: ", round(metrics.min_error, digits=3), " μm")
 println("  Max error: ", round(metrics.max_error, digits=3), " μm")
@@ -95,15 +102,15 @@ traj_3d = Trajectory(
     dt=0.01
 )
 
-# Combine trajectories into a Tracks container
+# Keep 2D and 3D comparisons separate
 tracks = Tracks(
-    trajectories=[traj, traj_3d],
+    trajectories=[traj],
     frame_range=(1, 5),
-    metadata=Dict("experiment" => "test")
+    metadata=Dict{String,Any}("experiment" => "test")
 )
 
-# Evaluate against another dataset
-metrics = evaluate_tracking(ground_truth_tracks, tracks; gate = 0.5)
+# Self-comparison should give perfect scores
+metrics = evaluate_tracking(tracks, tracks; gate = 0.5)
 ```
 
 ## Core Components
@@ -125,7 +132,7 @@ metrics = evaluate_tracking(ground_truth_tracks, tracks; gate = 0.5)
 
 ## Requirements
 
-- Julia ≥ 1.6
+- Julia ≥ 1.10
 - Hungarian.jl (optimal track pairing)
 - MAT.jl (MATLAB file support)
 - LightXML.jl (XML parsing for Challenge format)
@@ -144,7 +151,8 @@ SMLMMetrics implements all performance measures from the standardized tracking e
 
 ### Accuracy Metrics
 - **RMSE**: Root mean square error over all matched positions
-- **RMSE_θ**: Track-averaged RMSE (average of per-track RMSEs)
+- **SD** gives the population standard deviation of matched distances
+- **RMSE_θ** is an extra measure that gives each matched track equal weight
 - **min_error**: Minimum localization error across all matched positions
 - **max_error**: Maximum localization error across all matched positions
 

@@ -13,7 +13,7 @@ The IO module uses **multiple dispatch** on format type tags to provide a consis
 - **File Format**: MATLAB .mat files
 - **Default Variable**: `"SMD"` (Single Molecule Data)
 - **Format Tag**: `SmiteFormat()`
-- **Coordinates**: Already in micrometers (μm) with pixel_size conversion
+- **Coordinates**: X and Y in pixels, Z in μm
 - **Reference**: https://github.com/LidkeLab/smite
 
 ### u-track
@@ -82,7 +82,7 @@ tracks = load_tracks(BNPTrackFormat(), "chain.mat",
 **Structure**: SMITE stores single molecule localization data with tracking connections via `ConnectID` field.
 
 **Key Fields**:
-- `X`, `Y`, `Z`: Positions (with pixel_size scaling)
+- Multiply `X` and `Y` by `PixelSize` (μm per pixel). Keep `Z` in μm.
 - `FrameNum`: Frame number for each localization
 - `ConnectID`: Track identifier linking localizations
 - `PixelSize`: Pixel size metadata
@@ -90,7 +90,7 @@ tracks = load_tracks(BNPTrackFormat(), "chain.mat",
 
 **Special Handling**:
 - Complex-valued fields are detected and removed with warning
-- Coordinates converted from scaled units to micrometers
+- Use `pixel_size` to supply or override the calibration
 - Supports both 2D and 3D data (Z field optional)
 
 **Parameters**:
@@ -119,7 +119,7 @@ tracks = load_tracks(BNPTrackFormat(), "chain.mat",
 - `varname::String`: Variable name in .mat file (default: `"tracksFinal"`)
 - `dt::Float64`: Time between frames in seconds (default: `0.01`)
 - `pixel_size::Float64`: Pixel size in micrometers (default: `0.1`)
-- `flatten_compound::Bool`: Split compound tracks into simple tracks (default: `true`)
+- `flatten_compound::Bool`: Only `true` is supported. Passing `false` raises an error.
 
 **Important**: Always provide accurate `pixel_size` for your microscope setup!
 
@@ -185,7 +185,7 @@ Format-specific metadata:
 
 ### Coordinate Units
 All loaders ensure coordinates are in **micrometers (μm)**:
-- SMITE: Converted from scaled pixels (pixel_size / 100)
+- SMITE: Lateral coordinates multiplied by pixel size, depth unchanged
 - u-track: Converted from pixels using `pixel_size` parameter
 - BNP-Track: Already in micrometers (no conversion)
 
@@ -194,23 +194,20 @@ All trajectories use **1-indexed frames** (Julia standard):
 - Frame 1 is the first frame
 - `frame_range = (1, 100)` means frames 1 through 100
 - This is consistent across all formats
-- Challenge XML format (0-indexed) would be auto-converted if implemented
+- Challenge XML frames start at zero and are converted automatically
 
 ### Time Representation
 Frame time interval `dt` (in seconds) is stored per-trajectory for flexibility:
 - Common values: `0.01` (100 Hz), `0.005` (200 Hz), `0.02` (50 Hz)
 - Set based on your camera frame rate
-- Used by tracking metrics for temporal analysis
+- Scores use frame indices directly. Align the time bases before comparing tracks.
 
 ## Complete Example Workflow
 
 ```julia
 using SMLMMetrics
 
-# Load ground truth from Challenge format (when implemented)
-# gt_tracks = load_tracks(ChallengeFormat(), "gt.xml", pixel_size=0.1)
-
-# For now, assume gt_tracks exists from another source
+gt_tracks = load_tracks(ChallengeFormat(), "gt.xml", pixel_size=0.108)
 
 # Load estimated tracks from different methods
 smite_results = load_tracks(SmiteFormat(), "smite_output.mat", dt=0.01)

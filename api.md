@@ -44,7 +44,7 @@ end
 ```
 
 **Key Points:**
-- Frames must be sorted in ascending order
+- Frames must be positive and strictly increasing
 - All position vectors must have same length as frames vector
 - For 2D trajectories, set `z=nothing`
 - dt must be positive
@@ -129,7 +129,7 @@ tracks = Tracks(
 num_trajectories(tracks)  # Number of trajectories
 num_frames(tracks)        # Last frame - first frame + 1
 total_positions(tracks)   # Sum of positions across all trajectories
-is_3d(tracks)            # Returns true if all trajectories are 3D
+is_3d(tracks)            # Returns true if any trajectory is 3D
 ```
 
 ### TrackingMetrics
@@ -155,6 +155,7 @@ struct TrackingMetrics
     TP_θ::Int  # Track-level true positives
     FN_θ::Int  # Track-level false negatives
     FP_θ::Int  # Track-level false positives
+    SD::Float64  # Population standard deviation of matched errors (μm)
 end
 ```
 
@@ -165,8 +166,9 @@ end
 - **β < α**: Presence of spurious tracks (false positives)
 - **JSC = 1.0**: Perfect position-level overlap
 - **JSC_θ = 1.0**: Perfect track-level matching
-- **RMSE**: Average localization error for matched positions
-- **RMSE_θ**: Average of per-track RMSEs (more robust to outliers)
+- **RMSE**: Root mean square localization error for matched positions
+- **RMSE_θ**: Additional mean of per-track RMSEs
+- If `TP == 0`, every error statistic is `NaN`
 
 ## Core Functions
 
@@ -222,14 +224,14 @@ load_tracks(format::FormatType, filepath::String; kwargs...)
 
 **Format Types:**
 - `SmiteFormat()`: SMITE .mat files
-- `UTrackFormat()`: u-track .mat files (not yet implemented)
-- `BNPTrackFormat()`: BNP-Track .mat files (not yet implemented)
+- `UTrackFormat()`: u-track .mat files
+- `BNPTrackFormat()`: BNP-Track .mat files
 - `ChallengeFormat()`: Particle Tracking Challenge XML
 
 #### SMITE Format
 
 ```julia
-load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt::Float64=0.01)
+load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt::Float64=0.01, pixel_size=nothing)
 ```
 
 **Parameters:**
@@ -240,7 +242,7 @@ load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt::Float64=
 **SMITE Data Structure:**
 - Expects MAT file with structure containing fields: `X`, `Y`, `Z` (optional), `ConnectID`, `FrameNum`
 - Groups positions by `ConnectID` to form trajectories
-- Coordinates already in μm (no conversion needed)
+- Multiply X and Y by the calibration in μm per pixel from `PixelSize` or the `pixel_size` keyword. Z is already in μm.
 
 **Example:**
 
@@ -281,11 +283,10 @@ gt_tracks = load_tracks(ChallengeFormat(), "gt.xml", pixel_size=0.05, dt=0.02)
 
 #### u-track and BNP-Track Formats
 
-*Note: These loaders are not yet implemented in v0.3.0.*
+u-track splits compound tracks into simple segments. Passing `flatten_compound=false` raises an error.
 
 ```julia
-# Placeholder API (to be implemented)
-utrack_tracks = load_tracks(UTrackFormat(), "utrack_results.mat")
+utrack_tracks = load_tracks(UTrackFormat(), "utrack_results.mat", pixel_size=0.107)
 bnp_tracks = load_tracks(BNPTrackFormat(), "bnp_results.mat")
 ```
 
@@ -323,7 +324,7 @@ gt = load_tracks(ChallengeFormat(), "ground_truth.xml", pixel_size=0.107)
 # Load results from different algorithms
 algorithms = Dict(
     "SMITE" => load_tracks(SmiteFormat(), "smite_results.mat"),
-    "u-track" => load_tracks(UTrackFormat(), "utrack_results.mat"),
+    "u-track" => load_tracks(UTrackFormat(), "utrack_results.mat", pixel_size=0.107),
     "BNP-Track" => load_tracks(BNPTrackFormat(), "bnp_results.mat")
 )
 
@@ -468,12 +469,12 @@ To reproduce a five-pixel gate, multiply 5 by the pixel size in μm.
 
 ### Coordinate Units
 - **All coordinates must be in micrometers (μm)**
-- SMITE, u-track, and BNP-Track already output in μm
+- SMITE scales X and Y. u-track scales all axes. BNP-Track assumes μm.
 - Challenge XML requires `pixel_size` parameter for conversion
 - Never mix pixel and physical coordinates
 
 ### Trajectory Requirements
-- Frames must be sorted in ascending order
+- Frames must be positive and strictly increasing
 - All position vectors (x, y, z) must have same length as frames vector
 - dt must be positive
 - For 2D trajectories, set `z=nothing` (not empty vector)
@@ -481,7 +482,6 @@ To reproduce a five-pixel gate, multiply 5 by the pixel size in μm.
 ### Data Loading
 - **SMITE**: Assumes variable name "SMD" by default (use `varname` parameter if different)
 - **Challenge XML**: Requires `pixel_size` parameter (no default that works for all datasets)
-- **u-track and BNP-Track**: Not yet implemented in v0.3.0
 
 ### Performance Considerations
 - **Hungarian algorithm** scales as O(n³) where n is number of tracks
@@ -504,10 +504,10 @@ evaluate_tracking(gt::Tracks, est::Tracks; gate, frame_range=nothing) -> Trackin
 evaluate_tracking(gt::Vector{Trajectory}, est::Vector{Trajectory}; gate, frame_range=nothing) -> TrackingMetrics
 
 # Data loading functions
-load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt::Float64=0.01) -> Tracks
+load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt::Float64=0.01, pixel_size=nothing) -> Tracks
 load_tracks(::ChallengeFormat, filepath::String; pixel_size::Float64=0.1, dt::Float64=0.01) -> Tracks
-load_tracks(::UTrackFormat, filepath::String; dt::Float64=0.01) -> Tracks  # Not implemented
-load_tracks(::BNPTrackFormat, filepath::String; dt::Float64=0.01) -> Tracks  # Not implemented
+load_tracks(::UTrackFormat, filepath::String; varname="tracksFinal", dt=0.01, pixel_size=0.1, flatten_compound=true) -> Tracks
+load_tracks(::BNPTrackFormat, filepath::String; varname="chain", dt=0.01) -> Tracks
 
 # Utility functions
 is_3d(traj::Trajectory) -> Bool

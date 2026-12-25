@@ -11,7 +11,7 @@ The tracking module evaluates the performance of particle tracking algorithms by
 
 ## Performance Measures
 
-The module computes **8 primary performance measures**:
+The module computes the following scores and error statistics:
 
 ### Quality Measures
 1. **α** (alpha): Overall quality measure (0-1, higher is better)
@@ -34,7 +34,7 @@ The module computes **8 primary performance measures**:
    - Measures how well complete tracks are matched
 
 ### Localization Accuracy
-5. **RMSE** (Root Mean Square Error): Average localization error (μm, lower is better)
+5. **RMSE** (Root Mean Square Error): Root mean square localization error (μm, lower is better)
    - Computed only on true positive (matching) positions
    - Measures spatial accuracy of localizations
 
@@ -47,6 +47,10 @@ The module computes **8 primary performance measures**:
 
 8. **max_error**: Maximum localization error (μm)
    - Worst-case spatial accuracy (up to gate threshold)
+
+9. **SD** gives the population standard deviation of matched distances in μm.
+   The per-track RMSE above is an additional summary. When there are no
+   matched positions all five localization statistics are `NaN`.
 
 ## Supporting Counts
 
@@ -75,7 +79,7 @@ Positions are compared using a **gated Euclidean distance**:
 - Supply ε in μm. At 0.1 μm per pixel, five pixels correspond to 0.5 μm.
 - Distance between positions is capped at ε
 - Positions match if distance < ε (strictly less than)
-- Missing positions receive penalty ε
+- A position missing on one side costs ε. Two missing positions cost zero.
 - **Note**: The gate is specified in physical units (μm), not pixels
 
 ### Optimal Pairing
@@ -83,7 +87,7 @@ Positions are compared using a **gated Euclidean distance**:
 Tracks are paired using the Hungarian algorithm to minimize total distance:
 - Ground truth tracks may be paired with estimated tracks or dummy tracks
 - Estimated tracks not selected in the pairing are considered spurious
-- This ensures fair comparison even when track counts differ
+- Each reference has the option of an empty partner. An exact tie with an empty partner leaves the estimate unpaired.
 
 ## Usage
 
@@ -154,8 +158,7 @@ metrics = evaluate_tracking(
     gate = 0.3    # Custom gate in μm
 )
 
-# The sequence length (T) is automatically determined from the frame_range
-# in the Tracks objects
+# Set frame_range=(first, last) to score an inclusive window.
 ```
 
 ## Interpretation Guide
