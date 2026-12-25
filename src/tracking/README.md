@@ -72,7 +72,7 @@ A track (Trajectory) is a temporal series of spatial positions:
 ### Gated Distance
 
 Positions are compared using a **gated Euclidean distance**:
-- Gate parameter ε = 5.0 μm (default, as per paper)
+- Supply ε in μm. At 0.1 μm per pixel, five pixels correspond to 0.5 μm.
 - Distance between positions is capped at ε
 - Positions match if distance < ε (strictly less than)
 - Missing positions receive penalty ε
@@ -117,7 +117,7 @@ gt_tracks = Tracks([gt_traj], (1, 4), Dict{String,Any}())
 est_tracks = Tracks([est_traj], (1, 4), Dict{String,Any}())
 
 # Evaluate tracking performance
-metrics = evaluate_tracking(gt_tracks, est_tracks)
+metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 0.5)
 
 # Access results
 println("JSC: ", metrics.JSC)           # Jaccard similarity for positions
@@ -141,7 +141,7 @@ est_traj1 = Trajectory(id=1, frames=[1, 2], x=[0.1, 1.1], y=[0.1, 1.1], z=nothin
 est_traj2 = Trajectory(id=2, frames=[1, 2], x=[5.1, 6.1], y=[5.1, 6.1], z=nothing, dt=0.01)
 est_tracks = Tracks([est_traj1, est_traj2], (1, 2), Dict{String,Any}())
 
-metrics = evaluate_tracking(gt_tracks, est_tracks)
+metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 0.5)
 ```
 
 ### Custom Parameters
@@ -151,7 +151,7 @@ metrics = evaluate_tracking(gt_tracks, est_tracks)
 metrics = evaluate_tracking(
     gt_tracks,
     est_tracks,
-    gate = 3.0    # Custom gate in μm (default: 5.0 μm)
+    gate = 0.3    # Custom gate in μm
 )
 
 # The sequence length (T) is automatically determined from the frame_range

@@ -127,8 +127,10 @@ julia> evaluate_tracking([t], [t]; gate=0.5).α
 """
 function evaluate_tracking(
         gt::Vector{Trajectory}, est::Vector{Trajectory};
-        gate = DEFAULT_GATE, frame_range::Union{Tuple{Int, Int}, Nothing} = nothing
+        gate = nothing, frame_range::Union{Tuple{Int, Int}, Nothing} = nothing
     )
+    gate isa Real && !(gate isa Bool) ||
+        throw(ArgumentError("Supply gate in μm, for example gate = 5 * pixel_size for a five-pixel threshold"))
     gate = Float64(gate)
     isfinite(gate) && gate > 0 || throw(ArgumentError("gate must be finite and positive in μm"))
     lo, hi = isnothing(frame_range) ? (1, typemax(Int)) : frame_range

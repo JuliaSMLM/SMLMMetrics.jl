@@ -21,7 +21,7 @@ smite_tracks = load_tracks(SmiteFormat(), "results/smite_tracks.mat")
 utrack_tracks = load_tracks(UTrackFormat(), "results/tracksFinal.mat")
 
 # Compare using metrics
-metrics = evaluate_tracking(gt_tracks, smite_tracks)
+metrics = evaluate_tracking(gt_tracks, smite_tracks; gate = 0.5)
 println("JSC: ", metrics.JSC)
 println("α: ", metrics.α)
 ```

@@ -64,7 +64,7 @@ julia --project=. -e "using Pkg; Pkg.update()"
   - Counts: TP, FN, FP, TP_θ, FN_θ, FP_θ
 
 ### Key Functions
-- `evaluate_tracking(gt, est; gate=5.0)` - Compute all 14 performance measures
+- `evaluate_tracking(gt, est; gate)` - Compute all 14 performance measures
 - `load_tracks(format, filepath; kwargs...)` - Load tracking data from various formats
 
 ### Supported Data Formats
@@ -145,7 +145,7 @@ gt_tracks = load_tracks(ChallengeFormat(), "ground_truth.xml", pixel_size=0.107)
 
 ### Evaluating Tracking
 ```julia
-metrics = evaluate_tracking(gt_tracks, est_tracks, gate=5.0)
+metrics = evaluate_tracking(gt_tracks, est_tracks; gate=5 * 0.107)
 
 # Access metrics
 println("Overall quality: ", metrics.α)

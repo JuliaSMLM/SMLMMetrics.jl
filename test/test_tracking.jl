@@ -16,7 +16,7 @@ using Test, SMLMMetrics
         gt_tracks = Tracks(trajectories = [gt_traj], frame_range = (1, 5), metadata = Dict{String, Any}())
         est_tracks = Tracks(trajectories = Trajectory[], frame_range = (1, 5), metadata = Dict{String, Any}())
 
-        metrics = evaluate_tracking(gt_tracks, est_tracks)
+        metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 5.0)
 
         @test metrics.α ≈ 0.0
         @test metrics.β ≈ 0.0
@@ -49,7 +49,7 @@ using Test, SMLMMetrics
         gt_tracks = Tracks(trajectories = [gt_traj], frame_range = (1, 5), metadata = Dict{String, Any}())
         est_tracks = Tracks(trajectories = [est_traj], frame_range = (1, 5), metadata = Dict{String, Any}())
 
-        metrics = evaluate_tracking(gt_tracks, est_tracks)
+        metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 5.0)
 
         @test metrics.α ≈ 1.0
         @test metrics.β ≈ 1.0
@@ -79,7 +79,7 @@ using Test, SMLMMetrics
         )
         gt_tracks = Tracks(trajectories = [gt_traj], frame_range = (1, 3), metadata = Dict{String, Any}())
 
-        # EST track with small errors (all within gate=5.0)
+        # EST track with small errors (all within gate)
         est_traj = Trajectory(
             id = 1,
             frames = [1, 2, 3],
@@ -90,7 +90,7 @@ using Test, SMLMMetrics
         )
         est_tracks = Tracks(trajectories = [est_traj], frame_range = (1, 3), metadata = Dict{String, Any}())
 
-        metrics = evaluate_tracking(gt_tracks, est_tracks)
+        metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 5.0)
 
         # All positions should match
         @test metrics.TP == 3
@@ -126,7 +126,7 @@ using Test, SMLMMetrics
         est_traj = Trajectory(id = 1, frames = [1, 2], x = [0.0, 1.0], y = [0.0, 1.0], z = nothing, dt = 0.01)
         est_tracks = Tracks(trajectories = [est_traj], frame_range = (1, 2), metadata = Dict{String, Any}())
 
-        metrics = evaluate_tracking(gt_tracks, est_tracks)
+        metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 5.0)
 
         @test metrics.TP == 2  # Only first track's positions
         @test metrics.FN == 2  # Second track's positions are missing
@@ -148,7 +148,7 @@ using Test, SMLMMetrics
         est_traj2 = Trajectory(id = 2, frames = [1, 2], x = [10.0, 11.0], y = [10.0, 11.0], z = nothing, dt = 0.01)  # Spurious
         est_tracks = Tracks(trajectories = [est_traj1, est_traj2], frame_range = (1, 2), metadata = Dict{String, Any}())
 
-        metrics = evaluate_tracking(gt_tracks, est_tracks)
+        metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 5.0)
 
         @test metrics.TP == 2
         @test metrics.FN == 0
@@ -179,7 +179,7 @@ using Test, SMLMMetrics
         )
         est_tracks = Tracks(trajectories = [est_traj], frame_range = (1, 2), metadata = Dict{String, Any}())
 
-        metrics = evaluate_tracking(gt_tracks, est_tracks)
+        metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 5.0)
 
         @test metrics.TP == 1  # Only first position matches
         @test metrics.FN == 1  # GT position at frame 2 doesn't match
@@ -192,7 +192,7 @@ using Test, SMLMMetrics
         gt_traj = Trajectory(id = 1, frames = [1, 2, 3], x = [0.0, 1.0, 2.0], y = [0.0, 1.0, 2.0], z = nothing, dt = 0.01)
         est_traj = Trajectory(id = 1, frames = [1, 2, 3], x = [0.1, 1.1, 2.1], y = [0.1, 1.1, 2.1], z = nothing, dt = 0.01)
 
-        metrics = evaluate_tracking([gt_traj], [est_traj])
+        metrics = evaluate_tracking([gt_traj], [est_traj]; gate = 5.0)
 
         # Should work correctly with auto-detected frame range
         @test metrics.TP == 3

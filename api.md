@@ -175,14 +175,14 @@ end
 Main function for computing all performance metrics.
 
 ```julia
-evaluate_tracking(gt_tracks::Tracks, est_tracks::Tracks; gate::Float64=5.0)
-evaluate_tracking(gt_tracks::Vector{Trajectory}, est_tracks::Vector{Trajectory}; gate::Float64=5.0)
+evaluate_tracking(gt_tracks::Tracks, est_tracks::Tracks; gate, frame_range=nothing)
+evaluate_tracking(gt_tracks::Vector{Trajectory}, est_tracks::Vector{Trajectory}; gate, frame_range=nothing)
 ```
 
 **Parameters:**
 - `gt_tracks`: Ground truth trajectories
 - `est_tracks`: Estimated trajectories to evaluate
-- `gate`: Distance threshold for matching positions (default 5.0 μm)
+- `gate`: Required distance threshold in μm. Match only pairs strictly below it.
 
 **Returns:** `TrackingMetrics` with all 14 measures
 
@@ -192,13 +192,13 @@ evaluate_tracking(gt_tracks::Vector{Trajectory}, est_tracks::Vector{Trajectory};
 # Basic usage
 gt = load_tracks(ChallengeFormat(), "ground_truth.xml")
 est = load_tracks(SmiteFormat(), "results.mat")
-metrics = evaluate_tracking(gt, est)
+metrics = evaluate_tracking(gt, est; gate = 0.5)
 
-# Custom gate parameter (default is 5.0 μm)
-metrics_tight = evaluate_tracking(gt, est, gate=2.0)  # Stricter matching
+# Custom gate parameter in μm
+metrics_tight = evaluate_tracking(gt, est, gate=0.2)  # Stricter matching
 
 # Using Vector{Trajectory} directly (frame_range auto-detected)
-metrics = evaluate_tracking(gt.trajectories, est.trajectories)
+metrics = evaluate_tracking(gt.trajectories, est.trajectories; gate = 0.5)
 
 # Access specific measures
 println("Overall quality (α): ", metrics.α)
@@ -301,7 +301,7 @@ gt = load_tracks(ChallengeFormat(), "ground_truth.xml", pixel_size=0.107)
 est = load_tracks(SmiteFormat(), "tracking_results.mat")
 
 # Evaluate
-metrics = evaluate_tracking(gt, est)
+metrics = evaluate_tracking(gt, est; gate = 0.5)
 
 # Report key metrics
 println("Tracking Performance:")
@@ -330,7 +330,7 @@ algorithms = Dict(
 # Evaluate each algorithm
 results = Dict()
 for (name, tracks) in algorithms
-    results[name] = evaluate_tracking(gt, tracks)
+    results[name] = evaluate_tracking(gt, tracks; gate = 0.5)
 end
 
 # Compare performance
@@ -381,7 +381,7 @@ est_traj1 = Trajectory(
 est_tracks = Tracks([est_traj1], (1, 5), Dict{String,Any}())
 
 # Evaluate
-metrics = evaluate_tracking(gt_tracks, est_tracks)
+metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 0.5)
 
 println("Results with missed trajectory:")
 println("  Track-level FN: ", metrics.FN_θ)  # Should be 1 (missed gt_traj2)
@@ -438,13 +438,9 @@ println("Position at frame 3: ", get_position(traj_gaps, 3))      # nothing
 ## Parameter Guidelines
 
 ### Gate Distance
-- **Purpose**: Threshold for determining if positions match between ground truth and estimate
-- **Default**: 5.0 μm (conservative for typical SMLM tracking)
-- **Typical Range**: 1.0 - 10.0 μm
-- **Guidelines**:
-  - Use smaller gate (1-3 μm) for high-precision tracking
-  - Use larger gate (5-10 μm) for lower-precision or fast-moving particles
-  - Should be 2-5× expected localization precision
+
+Choose a positive, finite threshold in μm for your imaging conditions.
+To reproduce a five-pixel gate, multiply 5 by the pixel size in μm.
 
 ### Frame Rate (dt)
 - **Purpose**: Time between consecutive frames in seconds
@@ -504,8 +500,8 @@ println("Position at frame 3: ", get_position(traj_gaps, 3))      # nothing
 
 ```julia
 # Main evaluation function
-evaluate_tracking(gt::Tracks, est::Tracks; gate::Float64=5.0) -> TrackingMetrics
-evaluate_tracking(gt::Vector{Trajectory}, est::Vector{Trajectory}; gate::Float64=5.0) -> TrackingMetrics
+evaluate_tracking(gt::Tracks, est::Tracks; gate, frame_range=nothing) -> TrackingMetrics
+evaluate_tracking(gt::Vector{Trajectory}, est::Vector{Trajectory}; gate, frame_range=nothing) -> TrackingMetrics
 
 # Data loading functions
 load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt::Float64=0.01) -> Tracks
@@ -527,46 +523,7 @@ num_frames(tracks::Tracks) -> Int
 total_positions(tracks::Tracks) -> Int
 ```
 
-### Important Constants
-
-```julia
-const DEFAULT_GATE = 5.0  # Default gate distance in micrometers
-```
-
-### Type Hierarchies
-
-```julia
-# Format types (for dispatch)
-abstract type TrackingFormat end  # (internal, not exported)
-
-SmiteFormat <: TrackingFormat
-UTrackFormat <: TrackingFormat
-BNPTrackFormat <: TrackingFormat
-ChallengeFormat <: TrackingFormat
-```
-
 ## Migration from v0.2.x
 
-SMLMMetrics v0.3.0 is a complete rewrite focused on particle tracking. The old API for point-based localization metrics has been removed.
-
-### Removed Functions
-- `jaccard(a, b, cutoff)` - Use `evaluate_tracking` and access `metrics.JSC`
-- `match(a, b, cutoff)` - Not directly exposed (used internally)
-- `rmse(a, b, α)` - Use `evaluate_tracking` and access `metrics.RMSE`
-- `efficiency(a, b, cutoff, α)` - Not available (use α and β instead)
-
-### Removed Dependencies
-- SMLMData.jl - No longer required
-- SMLMSim.jl - Removed (synthetic data generation)
-- Distances.jl - No longer required
-- Distributions.jl - No longer required
-- Random.jl - No longer required
-- SparseArrays.jl - No longer required
-
-### New Focus
-- Particle tracking evaluation (not single-frame localization)
-- Chenouard et al. (2014) standardized metrics
-- Trajectory and Tracks data structures
-- Multiple data format support (SMITE, u-track, BNP-Track, Challenge XML)
-
-If you need the old point-based metrics, please use SMLMMetrics v0.2.x.
+Replace the old default with an explicit `gate` in μm. Use `gate = 5.0`
+only to request the previous physical threshold.

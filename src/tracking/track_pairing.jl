@@ -1,8 +1,5 @@
 using Hungarian: hungarian
 
-"""Default gate in μm."""
-const DEFAULT_GATE = 5.0
-
 # Limit both costs and counts to the same inclusive frame window. Empty
 # ranges denote tracks that do not participate in this evaluation.
 function indices_in(t::Trajectory, lo, hi)

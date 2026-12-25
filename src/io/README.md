@@ -222,9 +222,9 @@ utrack_results = load_tracks(UTrackFormat(), "tracksFinal.mat",
 bnp_results = load_tracks(BNPTrackFormat(), "chain.mat", dt=0.01)
 
 # Evaluate each method
-smite_metrics = evaluate_tracking(gt_tracks, smite_results)
-utrack_metrics = evaluate_tracking(gt_tracks, utrack_results)
-bnp_metrics = evaluate_tracking(gt_tracks, bnp_results)
+smite_metrics = evaluate_tracking(gt_tracks, smite_results; gate = 0.5)
+utrack_metrics = evaluate_tracking(gt_tracks, utrack_results; gate = 0.5)
+bnp_metrics = evaluate_tracking(gt_tracks, bnp_results; gate = 0.5)
 
 # Compare results
 println("SMITE: α=$(smite_metrics.α), JSC_θ=$(smite_metrics.JSC_θ)")

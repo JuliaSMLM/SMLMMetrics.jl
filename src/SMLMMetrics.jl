@@ -31,7 +31,7 @@ gt_tracks = load_tracks(ChallengeFormat(), "ground_truth.xml")
 est_tracks = load_tracks(SmiteFormat(), "tracking_results.mat")
 
 # Evaluate performance
-metrics = evaluate_tracking(gt_tracks, est_tracks)
+metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 0.5)
 
 # Access results
 println("Jaccard Index (positions): ", metrics.JSC)
@@ -58,13 +58,12 @@ include("io/io.jl")
 # Re-export from Tracking module
 using .Tracking: Trajectory, Tracks, TrackingMetrics, evaluate_tracking,
     is_3d, dimensionality, num_positions, temporal_length, num_gaps,
-    has_position, get_position, num_trajectories, num_frames, total_positions, DEFAULT_GATE
+    has_position, get_position, num_trajectories, num_frames, total_positions
 export Trajectory, Tracks, TrackingMetrics
 export evaluate_tracking
 export is_3d, dimensionality, num_positions, temporal_length, num_gaps
 export has_position, get_position
 export num_trajectories, num_frames, total_positions
-export DEFAULT_GATE
 
 # Re-export from IO module
 using .IO: SmiteFormat, UTrackFormat, BNPTrackFormat, ChallengeFormat, load_tracks

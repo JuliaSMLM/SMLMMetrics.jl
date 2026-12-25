@@ -11,7 +11,7 @@ Nature Methods 11, 281-289 (2014), Supplementary Note 3.
 - `TrackingMetrics`: Container for all performance measures
 
 # Main Function
-- `evaluate_tracking(ground_truth, estimated)`: Compute all performance measures
+- `evaluate_tracking(ground_truth, estimated; gate)`: Compute all performance measures
 
 # Performance Measures (14 from Chenouard et al. 2014)
 - **α**: Overall quality measure (0-1, higher is better)
@@ -38,7 +38,7 @@ est_traj = Trajectory(id=1, frames=[1,2,3], x=[0.1,1.1,2.1], y=[0.1,1.1,2.1], z=
 est_tracks = Tracks(trajectories=[est_traj], frame_range=(1,3), metadata=Dict{String,Any}())
 
 # Evaluate
-metrics = evaluate_tracking(gt_tracks, est_tracks)
+metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 0.5)
 println("JSC: ", metrics.JSC)
 println("RMSE: ", metrics.RMSE)
 println("α: ", metrics.α)
@@ -61,7 +61,5 @@ export is_3d, dimensionality, num_positions, temporal_length, num_gaps
 export has_position, get_position
 export num_trajectories, num_frames, total_positions
 
-# Export constants
-export DEFAULT_GATE
 
 end # module

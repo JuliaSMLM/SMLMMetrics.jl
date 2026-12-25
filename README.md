@@ -31,6 +31,13 @@ Pkg.add("SMLMMetrics")
 - [**STABLE**](https://JuliaSMLM.github.io/SMLMMetrics.jl/stable/) - Documentation for the most recently tagged version of SMLMMetrics.
 - [**DEVELOPMENT**](https://JuliaSMLM.github.io/SMLMMetrics.jl/dev/) - Documentation for the in-development version of SMLMMetrics.
 
+## Upgrading from 0.2
+
+Pass `gate` in micrometers to every call to `evaluate_tracking`.
+The former `DEFAULT_GATE` applied 5 μm. The paper used five pixels for its
+imaging conditions. For 0.1 μm pixels, `gate = 5 * 0.1` gives a 0.5 μm threshold.
+Pass `gate = 5.0` only if you intend a 5 μm threshold.
+
 ## Quick Start
 
 ```julia
@@ -41,7 +48,7 @@ gt_tracks = load_tracks(ChallengeFormat(), "ground_truth.xml", pixel_size=0.107)
 est_tracks = load_tracks(SmiteFormat(), "tracking_results.mat")
 
 # Evaluate tracking performance
-metrics = evaluate_tracking(gt_tracks, est_tracks)
+metrics = evaluate_tracking(gt_tracks, est_tracks; gate = 5 * 0.107)
 
 # Access the 14 performance measures
 println("Quality Metrics:")
@@ -96,7 +103,7 @@ tracks = Tracks(
 )
 
 # Evaluate against another dataset
-metrics = evaluate_tracking(ground_truth_tracks, tracks)
+metrics = evaluate_tracking(ground_truth_tracks, tracks; gate = 0.5)
 ```
 
 ## Core Components
@@ -107,7 +114,7 @@ metrics = evaluate_tracking(ground_truth_tracks, tracks)
 - **`TrackingMetrics`**: Results containing all 14 Chenouard performance measures
 
 ### Main Functions
-- **`evaluate_tracking(gt, est; gate=5.0)`**: Compute all performance metrics by comparing ground truth and estimated tracks
+- **`evaluate_tracking(gt, est; gate)`**: Compute all performance metrics by comparing ground truth and estimated tracks
 - **`load_tracks(format, filepath; kwargs...)`**: Load tracking data from various formats using multiple dispatch
 
 ### Format Types (for `load_tracks`)
