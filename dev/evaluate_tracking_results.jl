@@ -10,7 +10,7 @@ using Printf
 using MAT
 
 # Custom loader for the trajectory format used in these files
-function load_custom_trajectories(filepath::String; dt::Float64=0.01)
+function load_custom_trajectories(filepath::String; dt::Float64 = 0.01)
     mat_data = matread(filepath)
 
     n_traj = Int(mat_data["n_trajectories"])
@@ -20,9 +20,9 @@ function load_custom_trajectories(filepath::String; dt::Float64=0.01)
     if n_traj == 0
         # Use n_frames from file if available, otherwise default to (1, 1)
         frame_range = haskey(mat_data, "n_frames") ?
-                      (1, Int(mat_data["n_frames"])) : (1, 1)
+            (1, Int(mat_data["n_frames"])) : (1, 1)
 
-        metadata = Dict{String,Any}(
+        metadata = Dict{String, Any}(
             "source" => "custom",
             "original_file" => filepath
         )
@@ -32,9 +32,9 @@ function load_custom_trajectories(filepath::String; dt::Float64=0.01)
         end
 
         return SMLMMetrics.Tracks(
-            trajectories=trajectories,
-            frame_range=frame_range,
-            metadata=metadata
+            trajectories = trajectories,
+            frame_range = frame_range,
+            metadata = metadata
         )
     end
 
@@ -48,15 +48,15 @@ function load_custom_trajectories(filepath::String; dt::Float64=0.01)
 
         # Get trajectory ID if available
         traj_id = haskey(mat_data, "trajectory_$(i)_id") ?
-                  Int(mat_data["trajectory_$(i)_id"]) : i
+            Int(mat_data["trajectory_$(i)_id"]) : i
 
         traj = SMLMMetrics.Trajectory(
-            id=traj_id,
-            frames=frames,
-            x=x,
-            y=y,
-            z=nothing,
-            dt=dt
+            id = traj_id,
+            frames = frames,
+            x = x,
+            y = y,
+            z = nothing,
+            dt = dt
         )
         push!(trajectories, traj)
 
@@ -69,7 +69,7 @@ function load_custom_trajectories(filepath::String; dt::Float64=0.01)
         max_frame = max(max_frame, Int(mat_data["n_frames"]))
     end
 
-    metadata = Dict{String,Any}(
+    metadata = Dict{String, Any}(
         "source" => "custom",
         "original_file" => filepath
     )
@@ -79,9 +79,9 @@ function load_custom_trajectories(filepath::String; dt::Float64=0.01)
     end
 
     return SMLMMetrics.Tracks(
-        trajectories=trajectories,
-        frame_range=(min_frame, max_frame),
-        metadata=metadata
+        trajectories = trajectories,
+        frame_range = (min_frame, max_frame),
+        metadata = metadata
     )
 end
 
@@ -100,9 +100,9 @@ tracking_files = Dict(
 # Create metrics directory if it doesn't exist
 mkpath(metrics_dir)
 
-println("=" ^ 70)
+println("="^70)
 println("Tracking Performance Evaluation")
-println("=" ^ 70)
+println("="^70)
 println()
 
 # Load ground truth
@@ -112,25 +112,30 @@ println("  ✓ Loaded $(length(gt_tracks.trajectories)) ground truth trajectorie
 println("  Frame range: $(gt_tracks.frame_range)")
 println()
 
-# Gate distance for track pairing (in micrometers)
-gate = 5.0
+# Convert the five-pixel tolerance using the reference calibration.
+haskey(gt_tracks.metadata, "pixel_size") || error("Reference calibration in μm per pixel is required")
+pixel_size = gt_tracks.metadata["pixel_size"]
+gate = 5 * pixel_size
 println("Using gate distance: $gate μm")
 println()
+
+# Use JSON null for unavailable measurements.
+measurement(x) = isnan(x) ? nothing : x
 
 # Evaluate each tracking method
 results = Dict()
 
 for (method, filepath) in tracking_files
-    println("-" ^ 70)
+    println("-"^70)
     println("Evaluating: $(uppercase(method))")
-    println("-" ^ 70)
+    println("-"^70)
 
     # Load tracking results using appropriate loader for each method
     println("Loading tracking results from: $filepath")
     if method == "smite"
-        est_tracks = load_tracks(SmiteFormat(), filepath, varname="SMD_TR")
+        est_tracks = load_tracks(SmiteFormat(), filepath, varname = "SMD_TR")
     elseif method == "utrack"
-        est_tracks = load_tracks(UTrackFormat(), filepath, pixel_size=0.1)
+        est_tracks = load_tracks(UTrackFormat(), filepath, pixel_size = pixel_size)
     elseif method == "bnptrack"
         est_tracks = load_tracks(BNPTrackFormat(), filepath)
     else
@@ -143,7 +148,7 @@ for (method, filepath) in tracking_files
 
     # Evaluate tracking performance
     println("Computing tracking metrics...")
-    metrics = evaluate_tracking(gt_tracks, est_tracks, gate=gate)
+    metrics = evaluate_tracking(gt_tracks, est_tracks, gate = gate)
 
     # Store results
     results[method] = metrics
@@ -151,14 +156,15 @@ for (method, filepath) in tracking_files
     # Display key metrics
     println()
     println("Results:")
-    println("  Overall Quality (α): $(round(metrics.α, digits=4))")
-    println("  Detection Quality (β): $(round(metrics.β, digits=4))")
-    println("  Track Jaccard (JSC_θ): $(round(metrics.JSC_θ, digits=4))")
-    println("  Detection Jaccard (JSC): $(round(metrics.JSC, digits=4))")
-    println("  RMSE (track-level): $(round(metrics.RMSE_θ, digits=4)) μm")
-    println("  RMSE (detection-level): $(round(metrics.RMSE, digits=4)) μm")
-    println("  Min error: $(round(metrics.min_error, digits=4)) μm")
-    println("  Max error: $(round(metrics.max_error, digits=4)) μm")
+    println("  Overall Quality (α): $(round(metrics.α, digits = 4))")
+    println("  Detection Quality (β): $(round(metrics.β, digits = 4))")
+    println("  Track Jaccard (JSC_θ): $(round(metrics.JSC_θ, digits = 4))")
+    println("  Detection Jaccard (JSC): $(round(metrics.JSC, digits = 4))")
+    println("  RMSE (track-level): $(round(metrics.RMSE_θ, digits = 4)) μm")
+    println("  RMSE (detection-level): $(round(metrics.RMSE, digits = 4)) μm")
+    println("  Error SD: $(round(metrics.SD, digits = 4)) μm")
+    println("  Min error: $(round(metrics.min_error, digits = 4)) μm")
+    println("  Max error: $(round(metrics.max_error, digits = 4)) μm")
     println()
     println("  Track-level counts:")
     println("    True Positives (TP_θ): $(metrics.TP_θ)")
@@ -189,10 +195,11 @@ for (method, filepath) in tracking_files
             "beta" => metrics.β,
             "JSC_theta" => metrics.JSC_θ,
             "JSC" => metrics.JSC,
-            "RMSE_theta" => metrics.RMSE_θ,
-            "RMSE" => metrics.RMSE,
-            "min_error" => metrics.min_error,
-            "max_error" => metrics.max_error,
+            "RMSE_theta" => measurement(metrics.RMSE_θ),
+            "RMSE" => measurement(metrics.RMSE),
+            "SD" => measurement(metrics.SD),
+            "min_error" => measurement(metrics.min_error),
+            "max_error" => measurement(metrics.max_error),
             "TP_theta" => metrics.TP_θ,
             "FN_theta" => metrics.FN_θ,
             "FP_theta" => metrics.FP_θ,
@@ -211,18 +218,20 @@ for (method, filepath) in tracking_files
 end
 
 # Create summary comparison
-println("=" ^ 70)
+println("="^70)
 println("Summary Comparison")
-println("=" ^ 70)
+println("="^70)
 println()
 
 # Print comparison table
 println("Method      α       β       JSC_θ   RMSE_θ(μm)  TP_θ  FN_θ  FP_θ")
-println("-" ^ 70)
+println("-"^70)
 for method in ["smite", "utrack", "bnptrack"]
     m = results[method]
-    @printf("%-10s  %.4f  %.4f  %.4f  %-10.4f  %-4d  %-4d  %-4d\n",
-            uppercase(method), m.α, m.β, m.JSC_θ, m.RMSE_θ, m.TP_θ, m.FN_θ, m.FP_θ)
+    @printf(
+        "%-10s  %.4f  %.4f  %.4f  %-10.4f  %-4d  %-4d  %-4d\n",
+        uppercase(method), m.α, m.β, m.JSC_θ, m.RMSE_θ, m.TP_θ, m.FN_θ, m.FP_θ
+    )
 end
 println()
 
@@ -235,12 +244,12 @@ summary_dict = Dict(
             "alpha" => results[method].α,
             "beta" => results[method].β,
             "JSC_theta" => results[method].JSC_θ,
-            "RMSE_theta" => results[method].RMSE_θ,
+            "RMSE_theta" => measurement(results[method].RMSE_θ),
             "TP_theta" => results[method].TP_θ,
             "FN_theta" => results[method].FN_θ,
             "FP_theta" => results[method].FP_θ
         )
-        for method in ["smite", "utrack", "bnptrack"]
+            for method in ["smite", "utrack", "bnptrack"]
     )
 )
 
@@ -250,6 +259,6 @@ end
 
 println("✓ Summary comparison saved to: $summary_file")
 println()
-println("=" ^ 70)
+println("="^70)
 println("Evaluation Complete!")
-println("=" ^ 70)
+println("="^70)
