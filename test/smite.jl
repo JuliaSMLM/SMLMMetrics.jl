@@ -4,8 +4,10 @@ using MAT: matwrite
 @testset "SMITE positions in μm" begin
     mktempdir() do dir
         file = joinpath(dir, "positions.mat")
-        data = Dict{String, Any}("X" => [30.0, 10.0], "Y" => [40.0, 20.0],
-            "ConnectID" => [1, 1], "FrameNum" => [3, 1], "PixelSize" => 0.1)
+        data = Dict{String, Any}(
+            "X" => [30.0, 10.0], "Y" => [40.0, 20.0],
+            "ConnectID" => [1, 1], "FrameNum" => [3, 1], "PixelSize" => 0.1
+        )
         save() = matwrite(file, Dict("SMD" => data))
         save()
         t = only(load_tracks(SmiteFormat(), file).trajectories)

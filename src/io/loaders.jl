@@ -33,7 +33,7 @@ tracks = load_tracks(SmiteFormat(), "data/smite_results.mat")
 tracks_3d = load_tracks(SmiteFormat(), "data/smite_3d.mat", dt=0.005)
 ```
 """
-function load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt::Float64=0.01, pixel_size=nothing)
+function load_tracks(::SmiteFormat, filepath::String; varname::String = "SMD", dt::Float64 = 0.01, pixel_size = nothing)
     # Load MATLAB file
     mat_data = matread(filepath)
 
@@ -89,7 +89,7 @@ function load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt:
     trajectories = Trajectory[]
     for (track_id, indices) in track_dict
         # Sort by frame number
-        sort!(indices, by=i -> Int(s["FrameNum"][i]))
+        sort!(indices, by = i -> Int(s["FrameNum"][i]))
 
         # Extract coordinates and convert to micrometers
         frames = [Int(s["FrameNum"][i]) for i in indices]
@@ -99,12 +99,12 @@ function load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt:
 
         # Create trajectory
         traj = Trajectory(
-            id=track_id,
-            frames=frames,
-            x=x_coords,
-            y=y_coords,
-            z=z_coords,
-            dt=dt
+            id = track_id,
+            frames = frames,
+            x = x_coords,
+            y = y_coords,
+            z = z_coords,
+            dt = dt
         )
         push!(trajectories, traj)
     end
@@ -114,7 +114,7 @@ function load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt:
     frame_max = isempty(trajectories) ? n_frames : max(n_frames, maximum(maximum(t.frames) for t in trajectories))
 
     # Create metadata
-    metadata = Dict{String,Any}(
+    metadata = Dict{String, Any}(
         "source" => "SMITE",
         "original_file" => filepath,
         "pixel_size" => pixel_size,
@@ -127,9 +127,9 @@ function load_tracks(::SmiteFormat, filepath::String; varname::String="SMD", dt:
     end
 
     return Tracks(
-        trajectories=trajectories,
-        frame_range=(frame_min, frame_max),
-        metadata=metadata
+        trajectories = trajectories,
+        frame_range = (frame_min, frame_max),
+        metadata = metadata
     )
 end
 
@@ -145,7 +145,7 @@ function check_complex_fields(s::Dict, field_names::Vector{String})
             data = s[field]
             if eltype(data) <: Complex
                 # Find indices with non-zero imaginary parts
-                complex_idx = findall(i -> abs(imag(data[i])) > 1e-10, 1:length(data))
+                complex_idx = findall(i -> abs(imag(data[i])) > 1.0e-10, 1:length(data))
                 if !isempty(complex_idx)
                     complex_indices[field] = complex_idx
                     has_complex = true
@@ -173,258 +173,109 @@ function get_valid_indices(s::Dict, complex_indices::Dict{String, Vector{Int}})
     return valid_indices
 end
 
+# Collect just the observed rows. Decide the dimensionality after looking
+# at every segment, since even a 3D trajectory can start in the z = 0 plane.
+function utrack_segment!(segments, coords, start, features = nothing)
+    size(coords, 2) >= 2 || throw(ArgumentError("u-track positions require x and y"))
+    valid = Int[]
+    for i in axes(coords, 1)
+        if features !== nothing
+            f = features[i]
+            (iszero(f) || isnan(f)) && continue
+        end
+        (isnan(coords[i, 1]) || isnan(coords[i, 2])) && continue
+        push!(valid, i)
+    end
+    isempty(valid) && return
+    x, y = Float64.(coords[valid, 1]), Float64.(coords[valid, 2])
+    z = size(coords, 2) >= 3 ? Float64.(coords[valid, 3]) : nothing
+    push!(segments, (; frames = valid .+ (start - 1), x, y, z))
+    return
+end
+
+# One feature column and eight coordinate/amplitude columns per frame.
+# All rows begin at the start of the compound, including rows that split
+# off later. Their leading zeros are gaps, already included in the offset.
+function utrack_compound!(segments, compound)
+    coords = compound["tracksCoordAmpCG"]
+    features = compound["tracksFeatIndxCG"]
+    rows = size(coords, 1)
+    nframes = size(coords, 2) ÷ 8
+    if size(coords, 2) != 8 * nframes || length(features) != rows * nframes ||
+            (features isa AbstractMatrix && size(features) != (rows, nframes))
+        throw(ArgumentError("Inconsistent u-track feature and coordinate dimensions"))
+    end
+    features = reshape(features isa Number ? [features] : features, rows, nframes)
+    start = haskey(compound, "seqOfEvents") ? Int(minimum(compound["seqOfEvents"][:, 1])) : 1
+    for row in 1:rows
+        positions = transpose(reshape(coords[row, :], 8, nframes))
+        utrack_segment!(segments, positions, start, view(features, row, :))
+    end
+    return
+end
+
 """
-    load_tracks(::UTrackFormat, filepath::String; varname="tracksFinal", dt=0.01, pixel_size=0.1, flatten_compound=true)
+    load_tracks(::UTrackFormat, filepath; varname="tracksFinal", dt=0.01,
+                pixel_size=0.1, flatten_compound=true)
 
-Load u-track tracking data and convert to Tracks format.
-
-# Arguments
-- `format::UTrackFormat`: Format specifier
-- `filepath::String`: Path to the .mat file
-- `varname::String`: Variable name in .mat file (default: "tracksFinal")
-- `dt::Float64`: Time between frames in seconds (default: 0.01)
-- `pixel_size::Float64`: Pixel size in micrometers for coordinate conversion (default: 0.1)
-- `flatten_compound::Bool`: Split compound tracks into simple tracks (default: true)
-
-# Returns
-- `Tracks`: Tracking dataset with trajectories
-
-# Example
-```julia
-tracks = load_tracks(UTrackFormat(), "data/tracksFinal.mat")
-tracks_3d = load_tracks(UTrackFormat(), "data/tracksFinal_3d.mat", dt=0.005, pixel_size=0.108)
-```
-
-# Notes
-- u-track stores compound tracks that may include merging/splitting events
-- Setting `flatten_compound=true` splits these into simple tracks (recommended)
-- Gap frames (NaN values) are skipped
-- Coordinates are stored in pixels and converted to micrometers using pixel_size
+Convert u-track pixel coordinates to μm using `pixel_size` in μm per pixel.
+Read each compound segment as a separate trajectory. The result type
+cannot represent branches, so `flatten_compound=false` raises an error.
+Zero or NaN feature indices and NaN x or y coordinates indicate gaps.
+The first column starts at the earliest event frame, or frame one without
+event information. A cell array of frame-by-coordinate matrices is also
+accepted, starting at frame one. Nonzero z values indicate 3D data.
 """
-function load_tracks(::UTrackFormat, filepath::String; varname::String="tracksFinal", dt::Float64=0.01, pixel_size::Float64=0.1, flatten_compound::Bool=true)
-    # Load MATLAB file
-    mat_data = matread(filepath)
-
-    if !haskey(mat_data, varname)
-        error("Variable '$varname' not found in $filepath")
-    end
-
-    tracksFinal = mat_data[varname]
-
-    # Initialize trajectory storage
-    all_trajectories = Trajectory[]
-    track_id = 1
-
-    # Handle two possible formats:
-    # 1. Standard u-track: Array of compound track structs
-    # 2. Simplified format: Single struct with tracksCoordAmpCG as matrix
-
-    is_simplified_format = isa(tracksFinal, Dict) && haskey(tracksFinal, "tracksCoordAmpCG") && isa(tracksFinal["tracksCoordAmpCG"], AbstractMatrix)
-
-    if is_simplified_format
-        # Simplified format: tracksCoordAmpCG is directly a matrix
-        coords_matrix = tracksFinal["tracksCoordAmpCG"]
-        n_compound_tracks = size(coords_matrix, 2)  # Number of tracks
-    else
-        # Standard format: Array of compound track structures
-        n_compound_tracks = length(tracksFinal)
-    end
-
-    # Determine if data is 3D by checking first valid track
-    is_3d = false
-    if is_simplified_format
-        coords_matrix = tracksFinal["tracksCoordAmpCG"]
-        if size(coords_matrix, 2) > 0
-            first_track = coords_matrix[1, 1]
-            if isa(first_track, AbstractMatrix) && size(first_track, 2) >= 3
-                if any(abs.(first_track[:, 3]) .> 1e-10)
-                    is_3d = true
-                end
-            end
-        end
-    else
-        for compound_track in tracksFinal
-            if haskey(compound_track, "tracksCoordAmpCG")
-                coords_amp = vec(compound_track["tracksCoordAmpCG"])
-                if !isempty(coords_amp)
-                    # Check if z-coordinates are non-zero
-                    track_matrix = reshape(coords_amp, 8, :)'
-                    if any(abs.(track_matrix[:, 3]) .> 1e-10)
-                        is_3d = true
-                    end
-                    break
-                end
-            end
-        end
-    end
-
-    max_frame = 0
-    min_frame = typemax(Int)
-
-    if is_simplified_format
-        # Process simplified format
-        coords_matrix = tracksFinal["tracksCoordAmpCG"]
-
-        for track_idx in 1:size(coords_matrix, 2)
-            track_data = coords_matrix[1, track_idx]
-
-            # Skip if not a matrix
-            if !isa(track_data, AbstractMatrix)
-                continue
-            end
-
-            frames = Int[]
-            x_coords = Float64[]
-            y_coords = Float64[]
-            z_coords = Float64[]
-
-            # Each row is a frame
-            for frame_idx in 1:size(track_data, 1)
-                x = track_data[frame_idx, 1]
-                y = track_data[frame_idx, 2]
-                z = is_3d ? track_data[frame_idx, 3] : 0.0
-
-                # Skip invalid positions
-                if isnan(x) || isnan(y) || isinf(x) || isinf(y)
-                    continue
-                end
-
-                push!(frames, frame_idx)
-                push!(x_coords, Float64(x) * pixel_size)
-                push!(y_coords, Float64(y) * pixel_size)
-                if is_3d
-                    push!(z_coords, Float64(z) * pixel_size)
-                end
-
-                max_frame = max(max_frame, frame_idx)
-                min_frame = min(min_frame, frame_idx)
-            end
-
-            # Create trajectory if it has positions
-            if !isempty(frames)
-                traj = Trajectory(
-                    id=track_id,
-                    frames=frames,
-                    x=x_coords,
-                    y=y_coords,
-                    z=is_3d ? z_coords : nothing,
-                    dt=dt
-                )
-                push!(all_trajectories, traj)
-                track_id += 1
-            end
-        end
-    else
-        # Process standard u-track format
-        # Process each compound track
-        for compound_track in tracksFinal
-            if !haskey(compound_track, "tracksCoordAmpCG") || !haskey(compound_track, "tracksFeatIndxCG")
-                @warn "Compound track missing required fields, skipping"
-                continue
-            end
-
-        coords_amp = vec(compound_track["tracksCoordAmpCG"])
-        track_matrix = reshape(coords_amp, 8, :)'  # n_frames × 8
-
-        feat_indx = compound_track["tracksFeatIndxCG"]
-        if ndims(feat_indx) == 1
-            feat_indx = reshape(feat_indx, 1, :)
-        end
-
-        # Get sequence of events for frame timing
-        first_frame_offsets = ones(Int, size(feat_indx, 1))
-        if haskey(compound_track, "seqOfEvents")
-            seq_events = compound_track["seqOfEvents"]
-            for subtrack_idx in 1:size(feat_indx, 1)
-                for row_idx in 1:size(seq_events, 1)
-                    if Int(seq_events[row_idx, 2]) == 1 && Int(seq_events[row_idx, 3]) == subtrack_idx
-                        first_frame_offsets[subtrack_idx] = Int(seq_events[row_idx, 1])
-                        break
-                    end
-                end
-            end
-        end
-
-        if flatten_compound
-            # Split compound track into simple tracks
-            for subtrack_idx in 1:size(feat_indx, 1)
-                track_indices = feat_indx[subtrack_idx, :]
-
-                frames = Int[]
-                x_coords = Float64[]
-                y_coords = Float64[]
-                z_coords = Float64[]
-
-                first_valid_frame = first_frame_offsets[subtrack_idx]
-
-                for (frame_offset, feat_idx) in enumerate(track_indices)
-                    # Skip NaN (gaps)
-                    if isnan(feat_idx) || frame_offset > size(track_matrix, 1)
-                        continue
-                    end
-
-                    x = track_matrix[frame_offset, 1]
-                    y = track_matrix[frame_offset, 2]
-                    z = track_matrix[frame_offset, 3]
-
-                    # Skip invalid positions
-                    if isnan(x) || isnan(y) || isinf(x) || isinf(y)
-                        continue
-                    end
-
-                    absolute_frame = first_valid_frame > 0 ? first_valid_frame + frame_offset - 1 : frame_offset
-
-                    push!(frames, absolute_frame)
-                    push!(x_coords, Float64(x) * pixel_size)
-                    push!(y_coords, Float64(y) * pixel_size)
-                    if is_3d
-                        push!(z_coords, Float64(z) * pixel_size)
-                    end
-
-                    max_frame = max(max_frame, absolute_frame)
-                    min_frame = min(min_frame, absolute_frame)
-                end
-
-                # Create trajectory if it has positions
-                if !isempty(frames)
-                    traj = Trajectory(
-                        id=track_id,
-                        frames=frames,
-                        x=x_coords,
-                        y=y_coords,
-                        z=is_3d ? z_coords : nothing,
-                        dt=dt
-                    )
-                    push!(all_trajectories, traj)
-                    track_id += 1
-                end
-            end
-        end
-    end  # end for compound_track
-    end  # end else (standard format)
-
-    # Handle empty case
-    if isempty(all_trajectories)
-        min_frame = 1
-        max_frame = 1
-    end
-
-    # Create metadata
-    metadata = Dict{String,Any}(
-        "source" => "u-track",
-        "original_file" => filepath,
-        "pixel_size" => pixel_size,
-        "flatten_compound" => flatten_compound,
-        "n_compound_tracks" => n_compound_tracks,
-        "n_tracks" => length(all_trajectories),
-        "is_3d" => is_3d
+function load_tracks(
+        ::UTrackFormat, filepath::String; varname::String = "tracksFinal",
+        dt::Float64 = 0.01, pixel_size = 0.1, flatten_compound::Bool = true
     )
-
-    return Tracks(
-        trajectories=all_trajectories,
-        frame_range=(min_frame, max_frame),
-        metadata=metadata
+    flatten_compound || throw(
+        ArgumentError(
+            "Tracks cannot represent branches. Use flatten_compound=true to score separate segments."
+        )
     )
+    pixel_size = checked_pixel_size(pixel_size)
+    data = matread(filepath)
+    haskey(data, varname) || throw(ArgumentError("Missing u-track variable $varname"))
+    tracks = data[varname]
+    segments = NamedTuple[]
+    if tracks isa AbstractDict && !haskey(tracks, "tracksFeatIndxCG")
+        cells = tracks["tracksCoordAmpCG"]
+        for positions in cells
+            positions isa AbstractMatrix ||
+                throw(ArgumentError("Expected a cell array of positions or tracksFeatIndxCG"))
+            utrack_segment!(segments, positions, 1)
+        end
+        n_compound = length(cells)
+    else
+        compounds = tracks isa AbstractDict ? (tracks,) : tracks
+        for compound in compounds
+            utrack_compound!(segments, compound)
+        end
+        n_compound = length(compounds)
+    end
+
+    is_3d = any(s -> s.z !== nothing && any(z -> !isnan(z) && !iszero(z), s.z), segments)
+    trajectories = Trajectory[]
+    for (id, segment) in enumerate(segments)
+        is_3d && segment.z === nothing && throw(ArgumentError("Missing z coordinates in 3D u-track data"))
+        z = is_3d ? segment.z .* pixel_size : nothing
+        push!(
+            trajectories, Trajectory(
+                id, segment.frames, segment.x .* pixel_size,
+                segment.y .* pixel_size, z, dt
+            )
+        )
+    end
+    frame_range = isempty(trajectories) ? (1, 1) :
+        (minimum(first(t.frames) for t in trajectories), maximum(last(t.frames) for t in trajectories))
+    metadata = Dict{String, Any}(
+        "source" => "u-track", "original_file" => filepath, "pixel_size" => pixel_size,
+        "flatten_compound" => flatten_compound, "n_compound_tracks" => n_compound,
+        "n_tracks" => length(trajectories), "is_3d" => is_3d
+    )
+    return Tracks(trajectories, frame_range, metadata)
 end
 
 """
@@ -454,7 +305,7 @@ tracks_3d = load_tracks(BNPTrackFormat(), "data/chain_3d.mat", dt=0.005)
 - Active particles are determined by chain.sample.b indicator
 - Coordinates are assumed to be in microns
 """
-function load_tracks(::BNPTrackFormat, filepath::String; varname::String="chain", dt::Float64=0.01)
+function load_tracks(::BNPTrackFormat, filepath::String; varname::String = "chain", dt::Float64 = 0.01)
     # Load MATLAB file
     mat_data = matread(filepath)
 
@@ -496,9 +347,9 @@ function load_tracks(::BNPTrackFormat, filepath::String; varname::String="chain"
     if n_active == 0
         @warn "No active particles found in BNP-Track output"
         return Tracks(
-            trajectories=Trajectory[],
-            frame_range=(1, n_frames),
-            metadata=Dict{String,Any}(
+            trajectories = Trajectory[],
+            frame_range = (1, n_frames),
+            metadata = Dict{String, Any}(
                 "source" => "BNP-Track",
                 "original_file" => filepath,
                 "n_active_particles" => 0,
@@ -541,12 +392,12 @@ function load_tracks(::BNPTrackFormat, filepath::String; varname::String="chain"
         # Create trajectory if it has positions
         if !isempty(frames)
             traj = Trajectory(
-                id=particle_idx,
-                frames=frames,
-                x=x_coords,
-                y=y_coords,
-                z=is_3d ? z_coords : nothing,
-                dt=dt
+                id = particle_idx,
+                frames = frames,
+                x = x_coords,
+                y = y_coords,
+                z = is_3d ? z_coords : nothing,
+                dt = dt
             )
             push!(all_trajectories, traj)
         end
@@ -557,7 +408,7 @@ function load_tracks(::BNPTrackFormat, filepath::String; varname::String="chain"
     max_frame = isempty(all_trajectories) ? n_frames : max(n_frames, maximum(maximum(t.frames) for t in all_trajectories))
 
     # Create metadata
-    metadata = Dict{String,Any}(
+    metadata = Dict{String, Any}(
         "source" => "BNP-Track",
         "original_file" => filepath,
         "n_active_particles" => n_active,
@@ -575,9 +426,9 @@ function load_tracks(::BNPTrackFormat, filepath::String; varname::String="chain"
     end
 
     return Tracks(
-        trajectories=all_trajectories,
-        frame_range=(min_frame, max_frame),
-        metadata=metadata
+        trajectories = all_trajectories,
+        frame_range = (min_frame, max_frame),
+        metadata = metadata
     )
 end
 
@@ -606,13 +457,23 @@ gt_tracks = load_tracks(ChallengeFormat(), "ground_truth.xml", pixel_size=0.107)
 - The XML format uses `<particle>` elements containing `<detection>` elements
 - Each detection has attributes: t (frame), x, y, and optionally z
 """
-function load_tracks(::ChallengeFormat, filepath::String; pixel_size::Float64=0.1, dt::Float64=0.01)
-    # Parse XML file
+function load_tracks(::ChallengeFormat, filepath::String; pixel_size = 0.1, dt::Float64 = 0.01)
+    pixel_size = checked_pixel_size(pixel_size)
     xdoc = parse_file(filepath)
-    xroot = root(xdoc)
+    try
+        return challenge_tracks(root(xdoc), filepath, pixel_size, dt)
+    finally
+        free(xdoc)
+    end
+end
 
-    # Find all particle elements
+function challenge_tracks(xroot, filepath, pixel_size, dt)
+    # LightXML looks only at immediate children. Supplementary Note 4
+    # nests particles inside a contest element under the document root.
     particles = get_elements_by_tagname(xroot, "particle")
+    for contest in get_elements_by_tagname(xroot, "TrackContestISBI2012")
+        append!(particles, get_elements_by_tagname(contest, "particle"))
+    end
 
     all_trajectories = Trajectory[]
     min_frame = typemax(Int)
@@ -639,7 +500,7 @@ function load_tracks(::ChallengeFormat, filepath::String; pixel_size::Float64=0.
             y = parse(Float64, attribute(detection, "y")) * pixel_size
 
             # Check for z coordinate
-            z_attr = attribute(detection, "z"; required=false)
+            z_attr = attribute(detection, "z"; required = false)
             if z_attr !== nothing
                 is_3d = true
                 z = parse(Float64, z_attr) * pixel_size
@@ -654,6 +515,9 @@ function load_tracks(::ChallengeFormat, filepath::String; pixel_size::Float64=0.
             max_frame = max(max_frame, t)
         end
 
+        if is_3d && length(z_coords) != length(frames)
+            throw(ArgumentError("A particle must have z on every detection or none"))
+        end
         # Sort by frame number (in case detections are not ordered)
         if !issorted(frames)
             perm = sortperm(frames)
@@ -667,18 +531,15 @@ function load_tracks(::ChallengeFormat, filepath::String; pixel_size::Float64=0.
 
         # Create trajectory
         traj = Trajectory(
-            id=track_id,
-            frames=frames,
-            x=x_coords,
-            y=y_coords,
-            z=is_3d ? z_coords : nothing,
-            dt=dt
+            id = track_id,
+            frames = frames,
+            x = x_coords,
+            y = y_coords,
+            z = is_3d ? z_coords : nothing,
+            dt = dt
         )
         push!(all_trajectories, traj)
     end
-
-    # Free XML document
-    free(xdoc)
 
     # Handle empty case
     if isempty(all_trajectories)
@@ -687,7 +548,7 @@ function load_tracks(::ChallengeFormat, filepath::String; pixel_size::Float64=0.
     end
 
     # Create metadata
-    metadata = Dict{String,Any}(
+    metadata = Dict{String, Any}(
         "source" => "Particle Tracking Challenge",
         "original_file" => filepath,
         "pixel_size" => pixel_size,
@@ -695,8 +556,8 @@ function load_tracks(::ChallengeFormat, filepath::String; pixel_size::Float64=0.
     )
 
     return Tracks(
-        trajectories=all_trajectories,
-        frame_range=(min_frame, max_frame),
-        metadata=metadata
+        trajectories = all_trajectories,
+        frame_range = (min_frame, max_frame),
+        metadata = metadata
     )
 end
