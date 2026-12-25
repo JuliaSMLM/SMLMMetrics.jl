@@ -47,7 +47,7 @@ end
         for shape in ((2, 1), (1, 2))
             write_structs(file, "tracksFinal", reshape([a, b], shape))
             @test size(matread(file)["tracksFinal"]["tracksCoordAmpCG"]) == shape
-            tracks = load_tracks(UTrackFormat(), file; pixel_size = 0.25)
+            tracks = load_tracks(UTrackFormat(), file; pixel_origin = 0, pixel_size = 0.25)
             @test tracks.metadata["n_compound_tracks"] == 2
             @test [t.frames for t in tracks.trajectories] == [[1, 2], [5, 6, 7]]
             @test [t.x for t in tracks.trajectories] == [[0.5, 0.75], [1.0, 1.25, 1.5]]
@@ -57,10 +57,10 @@ end
             ConnectID = fill(id, 1, 1), PixelSize = fill(0.5, 1, 1), DatasetNum = fill(ds, 1, 1),
         )
         write_structs(file, "TR", reshape([track(4, 1), track(7, 1)], 2, 1))
-        tr = load_tracks(SmiteFormat(), file; varname = "TR")
+        tr = load_tracks(SmiteFormat(), file; pixel_origin = 0, varname = "TR")
         @test [t.id for t in tr.trajectories] == [4, 7]
         @test all(t -> t.x == [0.5, 1.0], tr.trajectories)
         write_structs(file, "TR", reshape([track(4, 1), track(7, 2)], 2, 1))
-        @test_throws ArgumentError load_tracks(SmiteFormat(), file; varname = "TR")
+        @test_throws ArgumentError load_tracks(SmiteFormat(), file; pixel_origin = 0, varname = "TR")
     end
 end

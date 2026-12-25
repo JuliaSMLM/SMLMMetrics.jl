@@ -105,17 +105,21 @@ function score_tracks(gt, est, lo, hi, gate)
 end
 
 """
-    evaluate_tracking(gt, est; gate, frame_range=nothing)
+    evaluate_tracking(gt, est; gate, frame_range=nothing, dims=nothing)
 
 Compare two `Tracks` collections or two vectors of `Trajectory` using
 one-to-one track assignment. Positions match in the same frame at a
 Euclidean distance strictly below `gate` in μm. Both collections must
-use the same dimensionality and aligned frame numbers. The time step
+use aligned frame numbers and the same dimensionality by default. Set
+`dims=2` to compare x and y only, including for mixed inputs, or `dims=3`
+to require depth on every participating track. The time step
 `dt` is metadata and does not resample trajectories.
 
 The optional inclusive `frame_range=(first, last)` restricts the entire
 evaluation, including unpaired tracks. At least one reference position
 is required. Tracks tied with an empty partner are left unpaired.
+Ties between real estimates can depend on input order and can change β,
+counts and localization errors even when α is unchanged.
 See [`TrackingMetrics`](@ref) for the results.
 
 ```jldoctest
@@ -127,7 +131,7 @@ julia> evaluate_tracking([t], [t]; gate=0.5).α
 """
 function evaluate_tracking(
         gt::Vector{Trajectory}, est::Vector{Trajectory};
-        gate = nothing, frame_range::Union{Tuple{Int, Int}, Nothing} = nothing
+        gate = nothing, frame_range::Union{Tuple{Int, Int}, Nothing} = nothing, dims = nothing
     )
     gate isa Real && !(gate isa Bool) ||
         throw(ArgumentError("Supply gate in μm, for example gate = 5 * pixel_size for a five-pixel threshold"))
@@ -139,8 +143,16 @@ function evaluate_tracking(
     gt = filter(in_window, gt)
     est = filter(in_window, est)
     isempty(gt) && throw(ArgumentError("Scoring requires a ground-truth position in the frame range"))
-    all(t -> is_3d(t) == is_3d(first(gt)), Iterators.flatten((gt, est))) ||
-        throw(ArgumentError("All tracks must have the same dimensionality. Project to 2D explicitly if needed."))
+    if dims isa Integer && dims == 2
+        xy(t) = is_3d(t) ? Trajectory(t.id, t.frames, t.x, t.y, nothing, t.dt) : t
+        gt, est = map(xy, gt), map(xy, est)
+    elseif isnothing(dims) || (dims isa Integer && dims == 3)
+        want_z = dims == 3 || is_3d(first(gt))
+        all(t -> is_3d(t) == want_z, Iterators.flatten((gt, est))) ||
+            throw(ArgumentError("All tracks must have the requested dimensionality. Use dims=2 for x and y only."))
+    else
+        throw(ArgumentError("dims must be 2 or 3"))
+    end
     return score_tracks(gt, est, lo, hi, gate)
 end
 

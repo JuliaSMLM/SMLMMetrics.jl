@@ -5,7 +5,7 @@ Format tag for SMITE (Single Molecule Imaging Toolbox Extraordinaire) tracking d
 
 # Usage
 ```julia
-tracks = load_tracks(SmiteFormat(), "path/to/data.mat")
+tracks = load_tracks(SmiteFormat(), "path/to/data.mat"; pixel_origin=1)
 ```
 """
 struct SmiteFormat end
@@ -17,7 +17,7 @@ Format tag for u-track tracking data.
 
 # Usage
 ```julia
-tracks = load_tracks(UTrackFormat(), "path/to/tracksFinal.mat")
+tracks = load_tracks(UTrackFormat(), "path/to/tracksFinal.mat"; pixel_size=0.067, pixel_origin=1)
 ```
 """
 struct UTrackFormat end
@@ -44,11 +44,11 @@ for ground truth data with 0-indexed frames and coordinates in pixels.
 
 # Usage
 ```julia
-tracks = load_tracks(ChallengeFormat(), "ground_truth.xml", pixel_size=0.107)
+tracks = load_tracks(ChallengeFormat(), "ground_truth.xml"; pixel_size=0.067, dims=2)
 ```
 
 # Notes
 - Frame numbers are converted from 0-indexed (XML) to 1-indexed (Julia)
-- Coordinates are converted from pixels to micrometers using pixel_size
+- Supply `pixel_size` in μm per lateral pixel. For z, supply `plane_spacing` or select `dims=2`.
 """
 struct ChallengeFormat end
