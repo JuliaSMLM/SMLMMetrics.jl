@@ -1,5 +1,5 @@
-using LinearAlgebra
-using Hungarian
+using LinearAlgebra: norm
+using Hungarian: hungarian
 
 """
 Default gate parameter (ε) in pixels, as per the paper.

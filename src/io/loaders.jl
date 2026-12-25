@@ -5,8 +5,8 @@ This file implements loaders for different tracking software packages that
 all output Trajectory/Tracks types.
 """
 
-using MAT
-using LightXML
+using MAT: matread
+using LightXML: parse_file, root, get_elements_by_tagname, attribute, free
 
 # Import types from tracking module
 using ..Tracking: Trajectory, Tracks

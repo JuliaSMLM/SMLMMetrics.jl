@@ -1,5 +1,5 @@
-using LinearAlgebra
-using Statistics
+using LinearAlgebra: norm
+using Statistics: mean
 
 """
     TrackingMetrics

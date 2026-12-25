@@ -51,19 +51,14 @@ println("Quality with penalty (β): ", metrics.β)
 """
 module SMLMMetrics
 
-# Core dependencies
-using LinearAlgebra
-using Statistics
-using Hungarian
-using MAT
-using LightXML
-
 # Include submodules
 include("tracking/tracking.jl")
 include("io/io.jl")
 
 # Re-export from Tracking module
-using .Tracking
+using .Tracking: Trajectory, Tracks, TrackingMetrics, evaluate_tracking,
+    is_3d, dimensionality, num_positions, temporal_length, num_gaps,
+    has_position, get_position, num_trajectories, num_frames, total_positions, DEFAULT_GATE
 export Trajectory, Tracks, TrackingMetrics
 export evaluate_tracking
 export is_3d, dimensionality, num_positions, temporal_length, num_gaps
@@ -72,7 +67,7 @@ export num_trajectories, num_frames, total_positions
 export DEFAULT_GATE
 
 # Re-export from IO module
-using .IO
+using .IO: SmiteFormat, UTrackFormat, BNPTrackFormat, ChallengeFormat, load_tracks
 export SmiteFormat, UTrackFormat, BNPTrackFormat, ChallengeFormat
 export load_tracks
 
